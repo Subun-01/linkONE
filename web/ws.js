@@ -1,0 +1,171 @@
+// Connection to the linkONE server: authentication, reconnect, binary input frames, RTT.
+// Wire format: docs/protocol.md
+
+const TOKEN_KEY = 'linkone.token';
+const MSG_MOVE = 1, MSG_BUTTON = 2, MSG_SCROLL = 3;
+const MAX_BUFFERED = 8192;  // bytes; above this the link is congested, so drop cursor moves
+
+export class Link {
+  // events: { state(name, detail), rtt(ms) }
+  //   state names: needs-pairing | connecting | ready | reconnecting | locked | error
+  constructor(events) {
+    this.ev = events;
+    this.ws = null;
+    this.ready = false;
+    this.token = safeGet(TOKEN_KEY);
+    this.retry = 0.5;
+    this.timer = null;
+    this.pingTimer = null;
+    this.pings = new Map();
+    this.pingN = 0;
+    this.pairRequest = null;
+    this.sentFrames = 0;
+  }
+
+  start() {
+    if (this.token) this._connect();
+    else this.ev.state('needs-pairing');
+  }
+
+  // First-time setup: PIN shown on the PC.
+  pair(pin, name) {
+    this.pairRequest = { pin, name };
+    this._connect();
+  }
+
+  forget() {
+    safeSet(TOKEN_KEY, null);
+    this.token = null;
+  }
+
+  _connect() {
+    clearTimeout(this.timer);
+    if (this.ws && this.ws.readyState <= WebSocket.OPEN) return;
+    this.ev.state(this.retry > 0.5 ? 'reconnecting' : 'connecting');
+    const ws = new WebSocket(`ws://${location.host}`);
+    ws.binaryType = 'arraybuffer';
+    this.ws = ws;
+    ws.onopen = () => {
+      if (this.pairRequest) ws.send(JSON.stringify({ t: 'pair', ...this.pairRequest }));
+      else ws.send(JSON.stringify({ t: 'auth', token: this.token }));
+    };
+    ws.onmessage = (e) => this._onMessage(e);
+    ws.onclose = (e) => this._onClose(e);
+    ws.onerror = () => {};  // onclose always follows
+  }
+
+  _onMessage(e) {
+    if (typeof e.data !== 'string') return;
+    let msg;
+    try { msg = JSON.parse(e.data); } catch { return; }
+    if (msg.t === 'paired') {
+      this.token = msg.token;
+      safeSet(TOKEN_KEY, msg.token);
+      this.pairRequest = null;
+    } else if (msg.t === 'ready') {
+      this.ready = true;
+      this.retry = 0.5;
+      this.ev.state('ready');
+      this._startPings();
+    } else if (msg.t === 'pong') {
+      const t0 = this.pings.get(msg.n);
+      if (t0 !== undefined) {
+        this.pings.delete(msg.n);
+        this.ev.rtt(performance.now() - t0);
+      }
+    } else if (msg.t === 'error') {
+      this.lastError = msg.code;
+    }
+  }
+
+  _onClose(e) {
+    this.ready = false;
+    clearInterval(this.pingTimer);
+    this.pings.clear();
+    const code = e.code;
+    if (code === 4001) {
+      if (this.pairRequest) {
+        this.ev.state('needs-pairing', this.lastError || 'bad_pin');  // wrong PIN: try again
+        this.pairRequest = null;
+      } else {
+        this.forget();                                               // token revoked or unknown
+        this.ev.state('needs-pairing', 'bad_token');
+      }
+      return;
+    }
+    if (code === 4004) {
+      this.ev.state('locked');
+      this.timer = setTimeout(() => this._connect(), 30000);
+      return;
+    }
+    if (code === 4002 || code === 4003) this.ev.state('error', this.lastError);
+    this.timer = setTimeout(() => this._connect(), this.retry * 1000);
+    this.retry = Math.min(this.retry * 2, 5);
+  }
+
+  _startPings() {
+    clearInterval(this.pingTimer);
+    const ping = () => {
+      if (!this.ready) return;
+      const n = ++this.pingN;
+      this.pings.set(n, performance.now());
+      if (this.pings.size > 10) this.pings.delete(this.pings.keys().next().value);
+      this.ws.send(JSON.stringify({ t: 'ping', n }));
+    };
+    ping();  // measure straight away so the overlay has a number within milliseconds
+    this.pingTimer = setInterval(ping, 1000);
+  }
+
+  // The tab came back to the foreground (phones kill sockets while asleep).
+  resume() {
+    if (!this.ready && this.token && !this.pairRequest) {
+      this.retry = 0.5;
+      this._connect();
+    }
+  }
+
+  _canSend() {
+    return this.ready && this.ws.readyState === WebSocket.OPEN;
+  }
+
+  sendMove(dx, dy) {
+    if (!this._canSend() || this.ws.bufferedAmount > MAX_BUFFERED) return;
+    const b = new DataView(new ArrayBuffer(5));
+    b.setUint8(0, MSG_MOVE);
+    b.setInt16(1, dx, true);
+    b.setInt16(3, dy, true);
+    this.ws.send(b.buffer);
+    this.sentFrames++;
+  }
+
+  sendScroll(v, h) {
+    if (!this._canSend() || this.ws.bufferedAmount > MAX_BUFFERED) return;
+    const b = new DataView(new ArrayBuffer(5));
+    b.setUint8(0, MSG_SCROLL);
+    b.setInt16(1, v, true);
+    b.setInt16(3, h, true);
+    this.ws.send(b.buffer);
+    this.sentFrames++;
+  }
+
+  // Never dropped: a lost button-up would leave a button stuck on the PC.
+  sendButton(which, down) {
+    if (!this._canSend()) return;
+    this.ws.send(new Uint8Array([MSG_BUTTON, which, down ? 1 : 0]));
+  }
+
+  sendReleaseAll() {
+    if (this._canSend()) this.ws.send(JSON.stringify({ t: 'release_all' }));
+  }
+}
+
+function safeGet(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function safeSet(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch { /* storage can be blocked; pairing will simply be repeated */ }
+}
