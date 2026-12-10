@@ -1,6 +1,7 @@
 // Wires the link, trackpad and UI together.
 import { Link } from './ws.js';
 import { Trackpad } from './trackpad.js';
+import { KeyPanel } from './keypanel.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -46,6 +47,10 @@ const link = new Link({
 });
 
 const pad = new Trackpad($('pad'), link);
+const keys = new KeyPanel(link, {
+  panel: $('keys'), toggle: $('keys-toggle'), box: $('typebox'), live: $('live'), send: $('send-text'),
+  grid: $('keygrid'), more: $('morekeys'), moreToggle: $('more-toggle'),
+});
 
 // --- pairing form -----------------------------------------------------------------
 $('pair-form').addEventListener('submit', (e) => {
@@ -96,7 +101,7 @@ setInterval(() => {
 
 // --- phone lifecycle ----------------------------------------------------------------
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pad.cancel(); else link.resume();
+  if (document.hidden) { pad.cancel(); keys.reset(); } else link.resume();
 });
 window.addEventListener('blur', () => pad.cancel());
 window.addEventListener('pagehide', () => pad.cancel());

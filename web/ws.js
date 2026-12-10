@@ -154,6 +154,15 @@ export class Link {
     this.ws.send(new Uint8Array([MSG_BUTTON, which, down ? 1 : 0]));
   }
 
+  // Keyboard messages are JSON; the server owns the layout (docs/protocol.md).
+  sendKey(name, mods = []) {
+    if (this._canSend()) this.ws.send(JSON.stringify({ t: 'key', name, mods }));
+  }
+
+  sendText(s) {
+    if (this._canSend() && s) this.ws.send(JSON.stringify({ t: 'text', s }));
+  }
+
   sendReleaseAll() {
     if (this._canSend()) this.ws.send(JSON.stringify({ t: 'release_all' }));
   }

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#111418">
   <title>linkONE</title>
   <link rel="stylesheet" href="style.css">
@@ -33,7 +33,18 @@
       <button data-button="2" class="small">Mid</button>
       <button data-button="1">Right</button>
     </div>
+    <section id="keys" hidden>
+      <div id="typing">
+        <textarea id="typebox" rows="1" placeholder="Type here to type on the PC" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Type on the PC"></textarea>
+        <label class="live"><input id="live" type="checkbox" checked> Live</label>
+        <button id="send-text" type="button" hidden>Send</button>
+      </div>
+      <div id="keygrid"></div>
+      <button id="more-toggle" type="button" class="link">More keys</button>
+      <div id="morekeys" hidden></div>
+    </section>
     <div id="settings">
+      <button id="keys-toggle" type="button" class="chip">Keyboard</button>
       <label>Speed <input id="sens" type="range" min="0.5" max="4" step="0.1"> <span id="sens-value">1.5</span></label>
       <label><input id="natural" type="checkbox"> Natural scrolling</label>
     </div>

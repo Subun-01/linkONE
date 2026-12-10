@@ -9,9 +9,10 @@ import time
 
 from websockets.exceptions import ConnectionClosed
 
+from . import keymap
 from .auth import AuthManager, PairingError
 from .engine_client import EngineClient
-from .protocol import RELEASE_ALL, ProtocolError, parse_input_frame, release_message
+from .protocol import RELEASE_ALL, ProtocolError, encode_key, parse_input_frame, release_message
 
 log = logging.getLogger("server")
 
@@ -137,8 +138,46 @@ class Server:
         if kind == "release_all":
             self._release_own(holds)
             return True
+        if kind == "key":
+            try:
+                codes = keymap.resolve_key(msg.get("name"), msg.get("mods"))
+            except ProtocolError:
+                await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
+                return False
+            self._tap(codes)
+            return True
+        if kind == "text":
+            try:
+                chords = list(keymap.text_chords(keymap.validate_text(msg.get("s"))))
+            except ProtocolError:
+                await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
+                return False
+            await self._type(ws, chords)
+            return True
         await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
         return False
+
+    # --- typing ------------------------------------------------------------------
+
+    def _tap(self, codes: list[int]) -> None:
+        """Press the keys together, then release them in reverse order.
+
+        There is no await in here, so the whole chord is sent in one uninterrupted step: a
+        cancelled task or a dropped connection can never leave a modifier held. The engine
+        client queues key messages instead of dropping them, so the releases always follow
+        their presses.
+        """
+        for code in codes:
+            self._engine.send(encode_key(code, True))
+        for code in reversed(codes):
+            self._engine.send(encode_key(code, False))
+
+    async def _type(self, ws, chords: list[keymap.Chord]) -> None:
+        for codes, pause in chords:
+            if ws.close_code is not None:  # the phone went away: stop typing
+                return
+            self._tap(codes)
+            await asyncio.sleep(pause)
 
     # --- helpers -----------------------------------------------------------------
 

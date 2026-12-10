@@ -1,15 +1,24 @@
 """Client for the C++ engine's Unix socket (SOCK_SEQPACKET).
 
 asyncio streams only support SOCK_STREAM, so this uses a raw non-blocking socket.
-send() is synchronous and never awaits: on the hot path a send is one syscall.
+
+Two classes of message:
+  * droppable (cursor moves, scrolls): if the socket is full, drop them. A newer move
+    replaces an older one anyway, and waiting would add latency.
+  * non-droppable (key and button presses/releases): never dropped. If the socket is full
+    they wait in a small backlog and go out, in order, as soon as it drains. Dropping a
+    key-up would leave a key stuck on the PC.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import socket
+from collections import deque
 
 log = logging.getLogger("engine")
+
+MAX_BACKLOG = 256  # messages; bounds memory if the engine stops reading
 
 
 class EngineClient:
@@ -18,6 +27,8 @@ class EngineClient:
         self._sock: socket.socket | None = None
         self._lost = asyncio.Event()
         self._stopping = False
+        self._backlog: deque[bytes] = deque()
+        self._writer_on = False
 
     @property
     def connected(self) -> bool:
@@ -54,21 +65,73 @@ class EngineClient:
         self._lost.set()
 
     def send(self, message: bytes, droppable: bool = False) -> bool:
-        """Send one message. Returns False if it was not delivered."""
+        """Send one message. Returns False if it was dropped or could not be queued."""
         sock = self._sock
         if sock is None:
             return False
+
+        if self._backlog:
+            # Something is already waiting: nothing may overtake it, or a key-up could be
+            # delivered before its key-down.
+            if droppable:
+                return False
+            return self._enqueue(message)
+
         try:
             sock.send(message)
             return True
         except BlockingIOError:
-            if not droppable:
-                log.warning("engine socket full; dropped a non-droppable message")
-            return False
+            if droppable:
+                return False
+            return self._enqueue(message)
         except OSError as exc:
             log.warning("engine send failed: %s", exc.strerror or exc)
             self._lost.set()
             return False
+
+    # --- backlog -----------------------------------------------------------------
+
+    def _enqueue(self, message: bytes) -> bool:
+        if len(self._backlog) >= MAX_BACKLOG:
+            log.warning("engine backlog full (%d); dropped a message", MAX_BACKLOG)
+            return False
+        self._backlog.append(message)
+        self._start_writer()
+        return True
+
+    def _start_writer(self) -> None:
+        sock = self._sock
+        if sock is not None and not self._writer_on:
+            asyncio.get_running_loop().add_writer(sock.fileno(), self._flush)
+            self._writer_on = True
+
+    def _stop_writer(self) -> None:
+        sock = self._sock
+        if sock is not None and self._writer_on:
+            try:
+                asyncio.get_running_loop().remove_writer(sock.fileno())
+            except (ValueError, OSError):
+                pass
+        self._writer_on = False
+
+    def _flush(self) -> None:
+        sock = self._sock
+        if sock is None:
+            self._backlog.clear()
+            return
+        while self._backlog:
+            try:
+                sock.send(self._backlog[0])
+            except BlockingIOError:
+                return  # still full; the writer callback fires again when there is room
+            except OSError as exc:
+                log.warning("engine send failed: %s", exc.strerror or exc)
+                self._lost.set()
+                break
+            self._backlog.popleft()
+        self._stop_writer()
+
+    # --- connection state --------------------------------------------------------
 
     def _on_readable(self) -> None:
         sock = self._sock
@@ -85,6 +148,10 @@ class EngineClient:
             self._lost.set()
 
     def _teardown(self) -> None:
+        # Queued messages are stale after a disconnect: the engine releases everything
+        # itself when a client goes away, so replaying them later would do harm.
+        self._backlog.clear()
+        self._stop_writer()
         sock, self._sock = self._sock, None
         if sock is not None:
             try:

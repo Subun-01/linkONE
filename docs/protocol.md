@@ -54,6 +54,32 @@ Text frames, JSON:
 |---|---|
 | `{"t":"ping","n":42}` | `{"t":"pong","n":42}` |
 | `{"t":"release_all"}` | nothing |
+| `{"t":"key","name":"c","mods":["ctrl"]}` | nothing (a key tap, see below) |
+| `{"t":"text","s":"Hello, wörld!"}` | nothing (types the text, see below) |
+
+### Keyboard messages
+
+The phone never sends keycodes. The server owns the layout (US QWERTY) and does the mapping.
+
+`key` taps one key with modifiers. The server presses the modifiers, then the key, then
+releases in reverse order, in one uninterrupted step, so a modifier can never stay held.
+
+- `name`: a single printable ASCII character (`"c"`, `"1"`, `";"`; an uppercase letter or
+  a shifted symbol such as `"A"` or `"!"` adds Shift automatically), or one of `esc`,
+  `tab`, `enter`, `space`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`,
+  `pagedown`, `up`, `down`, `left`, `right`, `capslock`, `f1` to `f12`.
+- `mods`: optional list of unique values from `ctrl`, `alt`, `shift`, `super`.
+
+`text` types a string, at most 500 characters per message.
+
+- ASCII and `\n` (Enter) and `\t` (Tab) are typed as ordinary key presses.
+- Any other character is entered with the GTK/IBus Unicode shortcut: Ctrl+Shift+U, the
+  hex code point, Space. This is best effort: it works in GTK apps and in applications
+  that use IBus, not in every program.
+- Other control characters are skipped. The server paces key presses (about 2 ms per
+  character) and stops typing if the connection closes.
+
+Invalid `key` or `text` messages are a protocol violation (close code 4002).
 
 ### Input (hot path)
 
