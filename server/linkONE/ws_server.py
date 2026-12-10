@@ -47,11 +47,27 @@ class Server:
     def __init__(self, auth: AuthManager, engine: EngineClient) -> None:
         self._auth = auth
         self._engine = engine
+        self._sessions: dict[str, set] = {}  # device id -> live connections
+
+    @property
+    def session_count(self) -> int:
+        return sum(len(v) for v in self._sessions.values())
+
+    def connected_ids(self) -> set[str]:
+        return {k for k, v in self._sessions.items() if v}
+
+    async def kick(self, device_id: str) -> int:
+        """Disconnect every live connection of a (just revoked) device."""
+        victims = list(self._sessions.get(device_id, ()))
+        for ws in victims:
+            await self._fail(ws, CLOSE_AUTH, "revoked")
+        return len(victims)
 
     async def handler(self, ws) -> None:
         peer = ws.remote_address[0] if ws.remote_address else "unknown"
         self._tune_socket(ws)
         holds: set[tuple[str, int]] = set()  # keys/buttons this connection currently holds
+        device_id: str | None = None
         try:
             if self._auth.is_locked(peer):
                 await self._fail(ws, CLOSE_LOCKED, "locked_out")
@@ -59,11 +75,15 @@ class Server:
             device = await self._authenticate(ws, peer)
             if device is None:
                 return
+            device_id = device["id"]
+            self._sessions.setdefault(device_id, set()).add(ws)
             log.info("%s connected (%s)", device["name"], peer)
             await self._serve(ws, holds)
         except ConnectionClosed:
             pass
         finally:
+            if device_id is not None:
+                self._sessions.get(device_id, set()).discard(ws)
             # Whatever the reason the phone went away, nothing it held stays held.
             for hold in holds:
                 self._engine.send(release_message(hold))
@@ -96,7 +116,8 @@ class Server:
                 await self._fail(ws, CLOSE_AUTH, exc.code)
                 return None
             await ws.send(json.dumps({"t": "paired", "token": token}))
-            device = {"name": str(msg.get("name") or "new device")[:40]}
+            device = self._auth.verify_token(token, peer)  # the stored record, with its id
+            assert device is not None
             log.info("paired new device %r from %s", device["name"], peer)
         else:
             await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
@@ -133,7 +154,7 @@ class Server:
         msg = self._parse_json(raw)
         kind = msg.get("t") if msg else None
         if kind == "ping" and isinstance(msg.get("n"), int):
-            await ws.send(json.dumps({"t": "pong", "n": msg["n"]}))
+            await ws.send(json.dumps({"t": "pong", "n": msg["n"], "engine": self._engine.connected}))
             return True
         if kind == "release_all":
             self._release_own(holds)

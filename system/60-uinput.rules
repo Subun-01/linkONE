@@ -1,0 +1,6 @@
+# linkONE: let the person who is logged in at this computer create virtual input devices.
+#
+# TAG+="uaccess" makes systemd-logind add an ACL for the user who owns the active local
+# session, so no sudo and no 'input' group (which would also expose real keyboards).
+# static_node=uinput creates the device node early so the rule applies at boot.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

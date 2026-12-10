@@ -65,7 +65,7 @@ public:
         setup.id.bustype = BUS_VIRTUAL;
         setup.id.vendor = 0x1234;
         setup.id.product = 0x0002;
-        std::strncpy(setup.name, "phone-remote virtual input", UINPUT_MAX_NAME_SIZE - 1);
+        std::strncpy(setup.name, "linkONE virtual input", UINPUT_MAX_NAME_SIZE - 1);
         if (ioctl(fd_, UI_DEV_SETUP, &setup) < 0 || ioctl(fd_, UI_DEV_CREATE) < 0) {
             std::fprintf(stderr, "uinput device creation: %s\n", std::strerror(errno));
             return false;
@@ -201,7 +201,7 @@ bool dispatch(VirtualDevice& dev, const std::uint8_t* buf, std::size_t n) {
 
 std::string default_socket_path() {
     const char* rt = std::getenv("XDG_RUNTIME_DIR");
-    return std::string(rt ? rt : "/tmp") + "/phone-remote/engine.sock";
+    return std::string(rt ? rt : "/tmp") + "/linkone/engine.sock";
 }
 
 int make_listener(const std::string& path) {

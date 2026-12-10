@@ -1,0 +1,56 @@
+# linkONE threat model
+
+linkONE lets a phone type and click on your PC. That is a powerful capability (whoever can
+inject keystrokes can run code as you), so the security story matters more than the UI.
+
+## What we protect
+
+The ability to create keyboard and mouse input on the PC, and the secrets that grant it
+(PIN, phone tokens).
+
+## Who might attack
+
+| Attacker | Example | Can they get in? |
+|---|---|---|
+| Another device on the same Wi-Fi | guest, roommate, compromised IoT gadget | Not without the one-time PIN or a stolen token. 10 failures per IP in 60 s locks that IP out. |
+| Someone guessing the PIN | scripted attempts | 6 digits, 5-minute life, single use, burned after 5 wrong tries (across all clients). |
+| Someone sniffing Wi-Fi traffic | open or shared network | **Yes, this is the main accepted risk (see below).** |
+| A malicious local program | something else running as you | It can already do anything you can; the control socket does not widen that. |
+| A different local user | another account on the PC | No: sockets are 0600 in a 0700 directory, plus a kernel-checked uid test. |
+| A stolen / lost phone | | Revoke it: `linkone revoke <id>` (disconnects it immediately). |
+
+## Controls that exist today
+
+- **No root.** The engine and server are ordinary user services. The only root step is
+  installing a udev rule that grants *your login session* access to `/dev/uinput`.
+- **Pairing PIN**: 6 digits from `secrets`, 5-minute life, single use, compared in constant time.
+- **Tokens**: 256-bit random; only the SHA-256 hash is stored (`devices.json`, mode 0600,
+  directory 0700, written atomically). A leaked `devices.json` does not leak usable tokens.
+- **Per-IP lockout** and a **token-bucket rate limit** (300 msg/s) per connection.
+- **Strict input validation** on every frame: deltas clamped, key codes range-checked, key
+  names resolved server-side from a fixed table (the phone sends meaning, never raw codes),
+  frames capped at 4096 bytes, text capped at 500 characters.
+- **Fail-safe input**: anything a phone is holding (keys, buttons) is released when it
+  disconnects for any reason, and the engine releases everything if the server dies.
+- **Local-only management**: `linkone` talks to the server over a Unix socket (never a port),
+  protected by file modes and `SO_PEERCRED`.
+- **Revocation** takes effect immediately, including for a phone that is connected right now.
+- **Sandboxing options** in the systemd units that work for user services (no new privileges,
+  address-family filter, W^X for the engine, ...).
+- **Web hardening**: strict CSP (`script-src 'self'`), path traversal blocked, allowlisted file types.
+
+## Accepted risk: plain HTTP
+
+The page and the WebSocket use `http://` / `ws://`. On a network you do not control, someone
+who can sniff traffic could read the token as it is sent, and then control your PC.
+
+- **Use it on your home or hotspot network.** Do not use it on a public or shared Wi-Fi.
+- Pair with a PIN only while you are looking at the PC; the PIN window closes after one use.
+- Fix planned: a dedicated unit for HTTPS with a locally trusted certificate (mkcert).
+- If in doubt: `linkone revoke` and re-pair.
+
+## Not covered
+
+- A compromised phone or a compromised PC account.
+- Denial of service by someone physically able to jam the Wi-Fi.
+- Shoulder-surfing the PIN during the 5-minute window.

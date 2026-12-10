@@ -3,11 +3,14 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "linkONE"
-version = "0.3.0"
+name = "linkone"
+version = "0.6.0"
 description = "Policy layer: WebSocket server that authenticates phones and drives the engine"
 requires-python = ">=3.11"
-dependencies = ["websockets>=13"]
+dependencies = ["websockets>=13", "segno>=1.6", "zeroconf>=0.130"]
+
+[project.scripts]
+linkone = "linkONE.__main__:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

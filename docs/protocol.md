@@ -1,7 +1,7 @@
-# phone-remote protocol (v1)
+# linkONE protocol (v1)
 
 Two links, two protocols. This file is the source of truth; `engine/protocol.h` and
-`server/phone_remote/protocol.py` must both match it.
+`server/linkONE/protocol.py` must both match it.
 
 ```
 phone (PWA) --[A: WebSocket]--> Python server --[B: Unix socket]--> C++ engine
@@ -9,7 +9,7 @@ phone (PWA) --[A: WebSocket]--> Python server --[B: Unix socket]--> C++ engine
 
 ## B. Server to engine (Unix domain socket, SOCK_SEQPACKET)
 
-Socket: `$XDG_RUNTIME_DIR/phone-remote/engine.sock`, mode 0600, same-uid only.
+Socket: `$XDG_RUNTIME_DIR/linkone/engine.sock`, mode 0600, same-uid only.
 One `send()` is one message; byte 0 is the type; multi-byte fields are little-endian.
 
 | Type | Id | Layout (struct format) | Bytes |

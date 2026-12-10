@@ -1,0 +1,22 @@
+[Unit]
+Description=linkONE input engine (virtual mouse and keyboard)
+# Never give up: if /dev/uinput is not accessible yet (right after login), keep trying.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=@BIN_DIR@/linkone-engined
+Restart=on-failure
+RestartSec=3
+
+# Hardening. Only options that work in a *user* unit without mount namespaces (Ubuntu's
+# AppArmor restricts those): they are all seccomp / kernel-interface filters.
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=default.target

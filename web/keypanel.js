@@ -17,6 +17,7 @@ export class KeyPanel {
     this._buildKeys(els.more, MORE_KEYS);
     this._bindTextBox();
     els.toggle.addEventListener('click', () => this.toggle());
+    this._bindFocusGuards();
     els.moreToggle.addEventListener('click', () => {
       els.more.hidden = !els.more.hidden;
       els.moreToggle.textContent = els.more.hidden ? 'More keys' : 'Fewer keys';
@@ -29,6 +30,29 @@ export class KeyPanel {
     this.els.toggle.classList.toggle('on', open);
     if (open) this.els.box.focus();  // focusing inside the tap opens the phone keyboard
     else { this.els.box.blur(); this.mods.clear(); this._paintMods(); }
+  }
+
+  // The trackpad calls preventDefault on touches, which also suppresses the browser's normal
+  // "tap elsewhere = blur". Without these guards the box stays focused after the phone keyboard
+  // is dismissed with Back, and the next touch makes Android show the keyboard again.
+  _bindFocusGuards() {
+    const { box, panel, toggle } = this.els;
+    // (a) Any touch outside the panel and its toggle button releases focus.
+    document.addEventListener('pointerdown', (e) => {
+      if (document.activeElement !== box) return;
+      if (panel.contains(e.target) || toggle.contains(e.target)) return;
+      box.blur();
+    }, true);
+    // (b) When the on-screen keyboard disappears (Back), the viewport grows: release focus too.
+    const vv = window.visualViewport;
+    const height = () => (vv ? vv.height : window.innerHeight);
+    let last = height();
+    const onResize = () => {
+      const h = height();
+      if (h - last > 120 && document.activeElement === box) box.blur();
+      last = h;
+    };
+    (vv || window).addEventListener('resize', onResize);
   }
 
   // Called when the page is hidden or the connection drops: nothing stays armed.

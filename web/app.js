@@ -22,7 +22,7 @@ const STATUS_TEXT = {
 };
 const PAIR_ERRORS = {
   bad_pin: 'Wrong PIN. Check the PC and try again.',
-  no_pairing_window: 'No PIN is active. Run the server with --pair or send it SIGUSR1.',
+  no_pairing_window: 'No PIN is active. On the PC run:  linkone pair',
   bad_token: 'This phone is no longer paired. Enter a new PIN.',
 };
 
@@ -40,9 +40,19 @@ const link = new Link({
     $('pair-error').textContent = needsPairing && detail ? (PAIR_ERRORS[detail] || 'Pairing failed.') : '';
     if (name === 'ready') { pad.start(); requestWakeLock(); } else { pad.stop(); }
   },
-  rtt(ms) {
+  rtt(ms, engineUp) {
     rtts.push(ms);
     if (rtts.length > 60) rtts.shift();
+    // The phone can be connected while the PC-side input engine is down; say so instead of
+    // letting the trackpad silently do nothing.
+    const status = $('status');
+    if (engineUp === false && status.dataset.state === 'ready') {
+      status.dataset.state = 'error';
+      $('status-text').textContent = 'Connected, but the PC input engine is offline';
+    } else if (engineUp !== false && status.dataset.state === 'error' && link.ready) {
+      status.dataset.state = 'ready';
+      $('status-text').textContent = STATUS_TEXT.ready;
+    }
   },
 });
 

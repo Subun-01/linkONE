@@ -114,6 +114,26 @@ class AuthManager:
         self._pin = None  # single use
         return token
 
+    # --- device management -------------------------------------------------------
+
+    def devices(self) -> list[dict]:
+        """Paired devices WITHOUT their token hashes."""
+        return [{"id": d["id"], "name": d["name"], "created": d["created"]} for d in self._devices]
+
+    def revoke(self, ident: str) -> dict | None:
+        """Remove a device by id (or a unique id prefix). Its token stops working at once."""
+        if not isinstance(ident, str) or not ident:
+            return None
+        matches = [d for d in self._devices if d["id"] == ident] or [
+            d for d in self._devices if d["id"].startswith(ident)
+        ]
+        if len(matches) != 1:
+            return None
+        gone = matches[0]
+        self._devices = [d for d in self._devices if d is not gone]
+        self._save()
+        return {"id": gone["id"], "name": gone["name"]}
+
     # --- tokens ------------------------------------------------------------------
 
     def verify_token(self, token: object, ip: str) -> dict | None:

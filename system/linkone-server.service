@@ -1,0 +1,24 @@
+[Unit]
+Description=linkONE server (phone web app and WebSocket)
+Wants=linkone-engine.service
+After=linkone-engine.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@VENV_BIN@/linkone --web-root @DATA_DIR@/web
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=yes
+# INET/INET6: the phone connection. NETLINK: listing network interfaces for the QR code
+# and mDNS. UNIX: the engine and control sockets.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+# (no MemoryDenyWriteExecute: the Python runtime needs it)
+
+[Install]
+WantedBy=default.target

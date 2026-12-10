@@ -49,7 +49,7 @@ KEYS = {"h": 35, "e": 18, "l": 38, "o": 24}
 def connect():
     path = os.environ.get(
         "ENGINE_SOCKET",
-        os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "phone-remote", "engine.sock"),
+        os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "linkone", "engine.sock"),
     )
     s = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     s.connect(path)

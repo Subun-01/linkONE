@@ -1,0 +1,129 @@
+# linkONE
+
+Use your Android phone as a wireless trackpad and keyboard for your Linux PC.
+Offline-first (works over plain LAN Wi-Fi, no internet, no cloud), free, low latency, and
+built so it never needs root.
+
+```mermaid
+flowchart LR
+  subgraph Phone["Android phone (Chrome PWA)"]
+    UI["Trackpad + keyboard UI<br/>gesture engine, batching"]
+  end
+  subgraph PC["Ubuntu PC (Wayland)"]
+    S["Server (Python asyncio)<br/>auth, validation, rate limits"]
+    E["Engine (C++)<br/>mechanism: /dev/uinput"]
+    K["Kernel input subsystem"]
+    C["linkone CLI"]
+  end
+  UI -- "WebSocket, 5-byte binary frames<br/>+ small JSON control messages" --> S
+  S -- "Unix SOCK_SEQPACKET<br/>(same-uid only)" --> E
+  E -- "uinput events" --> K
+  C -. "Unix socket (local only)" .-> S
+```
+
+**Why two processes?** The server is the *policy* layer (who may do what, validate every
+frame) and the engine is the *mechanism* layer (turn a validated command into a kernel
+event). The engine is small and does no parsing of network data, so a bug in the network-facing
+code cannot directly touch the input device.
+
+## Requirements
+
+Ubuntu 24.04+ (any systemd Linux with Wayland or X11 works in principle), `g++`, `make`,
+`python3` 3.11+ with `python3-venv`. An Android phone with Chrome on the same Wi-Fi.
+
+## Install (once)
+
+```bash
+./install.sh                  # builds the engine, makes a venv, installs + starts user services
+system/install-system.sh      # the only sudo step: lets your login use /dev/uinput
+# log out and back in once, so the new permission applies to your session
+linkone doctor                # everything should say [ ok ]
+```
+
+## Pair your phone
+
+```bash
+linkone pair                  # prints a QR code and a 6-digit PIN
+```
+
+Scan the QR code with the phone camera (or type the URL), enter the PIN. The phone remembers
+the pairing. Tip: Chrome menu -> *Add to Home screen* gives you a one-tap shortcut.
+
+## Daily use
+
+The services start when you log in. Open the app on the phone and use it.
+
+| Gesture | Action |
+|---|---|
+| one-finger drag | move the cursor |
+| one-finger tap | left click |
+| two-finger tap | right click |
+| two-finger drag | scroll |
+| tap, then touch and drag | click-and-hold drag |
+| **Keyboard** button | on-screen keys, sticky Ctrl/Alt/Shift/Super, live or Send-at-once typing |
+
+Tap the status bar to show latency numbers.
+
+## Managing it
+
+```bash
+linkone status                # server up? engine connected?
+linkone devices               # paired phones and whether they are online
+linkone revoke <id>           # unpair a phone (disconnects it immediately)
+linkone qr                    # QR of the URL again (no PIN)
+linkone doctor                # checks and the exact fix for each problem
+journalctl --user -u linkone-server -f
+systemctl --user restart linkone-server linkone-engine
+./uninstall.sh [--purge]      # --purge also forgets paired phones
+```
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Phone says *engine offline* | `systemctl --user status linkone-engine`; usually `/dev/uinput` permission: run `system/install-system.sh`, then **log out and in**. |
+| Phone cannot open the page (but `localhost` works) | Firewall. `sudo ufw allow from 192.168.1.0/24 to any port 8765 proto tcp` (use your subnet). Find it with `ip -4 route get 1.1.1.1`. |
+| `linkone.local` does not open on Android | Normal: Android Chrome often cannot resolve `.local`. Use the QR code or numeric address. |
+| "No PIN is active" | Run `linkone pair`. |
+| Pairing works but nothing moves after a reboot | The permission is granted per *login session*, so services start at login, not at boot. Log in at the PC. |
+| Scrolling feels reversed | Two layers: the app's *Natural scrolling* switch **and** GNOME's own setting. Flip one. |
+| Non-ASCII characters do not type | They use the GTK/IBus Ctrl+Shift+U shortcut, which only some apps support. |
+
+## Security in one paragraph
+
+No root; a one-time PIN pairs a phone and long-lived 256-bit tokens (stored only as hashes)
+authenticate it afterwards; failures are rate-limited and locked out per IP; every input frame is
+validated and clamped; a disconnecting phone can never leave a key stuck. **The connection is plain
+HTTP**, so use it on a network you trust, not on public Wi-Fi. Details and limits:
+[docs/threat-model.md](docs/threat-model.md).
+
+## Repository layout
+
+```
+engine/    C++ daemon: uinput mechanism, SO_PEERCRED check, key-state bitset
+server/    Python package linkONE: auth, WebSocket, static files, control socket, CLI
+web/       the phone app (vanilla JS, no build step) and its Node tests
+system/    udev rule, module config, systemd user units, root-needing installer
+docs/      protocol.md (wire format = source of truth), threat-model.md
+tools/     small test clients for the engine and the WebSocket
+install.sh / uninstall.sh
+LATENCY.md measurement log
+```
+
+## Develop and test
+
+```bash
+make -C engine                                    # build the engine
+engine/engined --dry-run &                        # prints events instead of using the kernel
+python3 -m venv .venv && .venv/bin/pip install -e 'server[dev]'
+.venv/bin/python -m pytest server                 # server tests (auth, protocol, keymap, control, ...)
+(cd web && node --test tests/*.test.mjs)          # gesture + keyboard logic
+```
+
+The keymap is cross-checked against `/usr/include/linux/input-event-codes.h`, and a
+cross-language test makes sure every key the phone UI can send is accepted by the server.
+
+## Roadmap
+
+HTTPS (local certificate) -> media/volume/lock via D-Bus -> macro deck -> live system monitor
+-> local voice commands. See the protocol doc for how new message types slot in.

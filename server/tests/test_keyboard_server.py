@@ -12,6 +12,8 @@ from linkONE.ws_server import Server
 
 
 class FakeEngine:
+    connected = True
+
     def __init__(self):
         self.sent = []
 
@@ -49,7 +51,7 @@ def run_with_server(tmp_path, scenario):
 async def roundtrip(ws):
     """Wait until the server has processed everything sent so far."""
     await ws.send(json.dumps({"t": "ping", "n": 1}))
-    assert json.loads(await ws.recv()) == {"t": "pong", "n": 1}
+    assert json.loads(await ws.recv()) == {"t": "pong", "n": 1, "engine": True}
 
 
 def test_ctrl_c_is_a_balanced_chord(tmp_path):

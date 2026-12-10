@@ -71,7 +71,7 @@ export class Link {
       const t0 = this.pings.get(msg.n);
       if (t0 !== undefined) {
         this.pings.delete(msg.n);
-        this.ev.rtt(performance.now() - t0);
+        this.ev.rtt(performance.now() - t0, msg.engine);
       }
     } else if (msg.t === 'error') {
       this.lastError = msg.code;
