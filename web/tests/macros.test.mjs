@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MACRO_ERROR_TEXT, deckMessage, macroResultMessage, sanitizeItems } from '../macros.js';
+import { DEFAULT_MACRO_HOLD_MS, MACRO_ERROR_TEXT, deckMessage, macroResultMessage, sanitizeItems } from '../macros.js';
 
 test('every server error code has a human message', () => {
   for (const c of ['not_armed', 'too_soon', 'expired', 'cooldown', 'unknown_macro', 'failed']) assert.ok(MACRO_ERROR_TEXT[c], c);
@@ -29,12 +29,12 @@ test('sanitizeItems drops malformed entries and clamps labels', () => {
   assert.deepEqual(sanitizeItems('nope'), []);
 });
 
-test('hold length comes from the PC, defaults to 1000 ms and is clamped', () => {
+test('hold length comes from the PC, falls back to the default and is clamped', () => {
   const [a, b, c, d] = sanitizeItems([
     { id: 'a', confirm: true },
     { id: 'b', confirm: true, hold_ms: 2500 },
     { id: 'c', confirm: true, hold_ms: 50 },
     { id: 'd', confirm: true, hold_ms: '3000' },
   ]);
-  assert.deepEqual([a.holdMs, b.holdMs, c.holdMs, d.holdMs], [1000, 2500, 1000, 1000]);
+  assert.deepEqual([a.holdMs, b.holdMs, c.holdMs, d.holdMs], [DEFAULT_MACRO_HOLD_MS, 2500, 1000, DEFAULT_MACRO_HOLD_MS]);
 });
