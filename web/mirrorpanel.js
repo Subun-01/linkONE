@@ -10,6 +10,7 @@ export class MirrorPanel {
     this.link = link;
     this.els = els;                     // { toggle, wrap, canvas, note, hideWhenOn: [elements] }
     this.on = false;
+    this.locked = false;
     this.ctx = els.canvas.getContext('2d');
     this.ts = new TouchScreen();
     this.decoding = false;
@@ -17,11 +18,55 @@ export class MirrorPanel {
     this.frames = 0;
     this.bytes = 0;
     els.toggle.addEventListener('click', () => this.set(!this.on));
+    els.close.addEventListener('click', () => this.set(false));
+    els.lock.addEventListener('click', () => this.setLocked(!this.locked));
+    els.large.addEventListener('click', () => this.setLarge(!els.wrap.classList.contains('large')));
+    els.full.addEventListener('click', () => this.toggleFullscreen());
+    document.addEventListener('fullscreenchange', () => this._fullscreenChanged());
     this._bindTouch();
     setInterval(() => this._rate(), 1000);
   }
 
+  // Touch lock: the picture keeps updating but fingers are ignored, so a resting palm or a
+  // pocketed phone cannot click anything on the PC. The buttons below the picture still work.
+  setLocked(locked) {
+    this.locked = locked;
+    this._send(this.ts.cancel());                     // a drag in progress must let go of the button
+    this.els.lock.textContent = locked ? 'Unlock touch' : 'Lock touch';
+    this.els.lock.classList.toggle('on', locked);
+    this.els.wrap.classList.toggle('locked', locked);
+  }
+
+  setLarge(large) {
+    this.els.wrap.classList.toggle('large', large);
+    this.els.large.classList.toggle('on', large);
+    this.els.large.textContent = large ? 'Smaller' : 'Large';
+  }
+
+  async toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else {
+        await this.els.wrap.requestFullscreen({ navigationUI: 'hide' });
+        // A landscape phone shows a 16:9 desktop much bigger. Best effort: not every browser allows it.
+        try { await screen.orientation.lock('landscape'); } catch { /* not supported or refused */ }
+      }
+    } catch {
+      this.els.note.textContent = 'Full screen is not available in this browser.';
+    }
+  }
+
+  _fullscreenChanged() {
+    const full = document.fullscreenElement === this.els.wrap;
+    this.els.wrap.classList.toggle('fullscreen', full);
+    this.els.full.textContent = full ? 'Exit full screen' : 'Full screen';
+    this.els.full.classList.toggle('on', full);
+    if (!full) { try { screen.orientation.unlock(); } catch { /* ignore */ } }
+  }
+
   set(on) {
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (!on) this.setLocked(false);                   // the next session starts unlocked
     this.on = on;
     this.els.wrap.hidden = !on;
     for (const el of this.els.hideWhenOn) el.hidden = on;
@@ -83,6 +128,7 @@ export class MirrorPanel {
     };
     const handle = (kind) => (e) => {
       e.preventDefault();
+      if (this.locked) return;                        // touch lock: swallow the touch, do nothing
       const now = performance.now();
       for (const t of e.changedTouches) this._send(this.ts[kind](point(t), now));
     };

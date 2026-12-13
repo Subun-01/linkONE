@@ -77,6 +77,7 @@ const keys = new KeyPanel(link, {
 const power = new SysPanel(link, { panel: $('power'), toggle: $('power-toggle'), note: $('power-note') });
 const mirror = new MirrorPanel(link, {
   toggle: $('mirror-toggle'), wrap: $('screenwrap'), canvas: $('screen'), note: $('mirror-note'),
+  lock: $('touch-lock'), large: $('screen-large'), full: $('screen-full'), close: $('screen-close'),
   hideWhenOn: [$('pad'), $('buttons')],
 });
 const stats = new MonitorPanel(link, { panel: $('monitor'), toggle: $('monitor-toggle'), list: $('monitor-list') });

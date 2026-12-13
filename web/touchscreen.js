@@ -1,42 +1,67 @@
-// Pure logic for touch-screen mode (screen mirror): touches on the live picture become absolute
-// pointer actions. No DOM, no network: tested with plain Node.
+// Pure logic for touch-screen mode (screen mirror): touches on the live picture become pointer
+// actions. No DOM, no network: tested with plain Node.
 //
-// Input points: {id, x, y, fx, fy}. x/y are screen pixels on the phone (for distance and slop),
-// fx/fy are the finger's position as a fraction (0..1) of the displayed PC picture.
+// It behaves like a TOUCHPAD that happens to be absolute, so resting a finger never clicks:
+//   one finger touch/move   the pointer follows the finger (no click)
+//   double tap              left click at that spot
+//   double tap, hold, drag  left button held down while the finger moves (drag / select)
+//   two-finger tap          right click at the pointer
+//   two-finger drag         scroll
+//
+// Input points: {id, x, y, fx, fy}: x/y are phone screen pixels (for distances), fx/fy the
+// finger's position as a fraction (0..1) of the displayed PC picture.
 // Output actions: {abs: [X, Y]} (0..65535), {button: 0|1, down: bool}, {scroll: [v, h]}.
 
 export const ABS_MAX = 65535;
-export const LONG_PRESS_MS = 500;     // held this long without moving: right click
-export const SLOP_PX = 10;            // finger jitter allowed before a touch becomes a drag
+export const TAP_MS = 250;            // a touch shorter than this (and not moved) is a "tap"
+export const DOUBLE_MS = 350;         // max gap between the two taps of a double tap
+export const SLOP_PX = 10;            // finger jitter allowed before a touch counts as moving
+export const DOUBLE_SLOP_PX = 40;     // the second tap must land this close to the first
 export const SCROLL_STEP_PX = 30;     // two-finger travel per wheel notch
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 export function toAbs(fx, fy) {
   return [Math.round(clamp01(fx) * ABS_MAX), Math.round(clamp01(fy) * ABS_MAX)];
 }
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export class TouchScreen {
-  constructor() { this.reset(); }
+  constructor() {
+    this.lastTap = null;              // {x, y, t} of the previous tap, for double-tap detection
+    this.pos = [0.5, 0.5];            // last pointer position (fractions), for right-click
+    this.mode = 'idle';
+    this._gesture();
+  }
 
-  reset() {
-    this.mode = 'idle';               // idle | pending | drag | scroll
+  _gesture() {
+    this.mode = 'idle';               // idle | point | second | drag | scroll | done
     this.pts = new Map();
     this.start = null;
+    this.scroll = null;
     this.acc = [0, 0];
     this.last = null;
+  }
+
+  _at(p) {
+    this.pos = [p.fx, p.fy];
+    return { abs: toAbs(p.fx, p.fy) };
   }
 
   down(p, t) {
     this.pts.set(p.id, p);
     const out = [];
     if (this.pts.size === 1) {
-      this.mode = 'pending';
-      this.start = { ...p, t };
+      const isDouble = this.lastTap && t - this.lastTap.t <= DOUBLE_MS && dist(this.lastTap, p) <= DOUBLE_SLOP_PX;
+      this.start = { ...p, t, moved: false };
+      this.mode = isDouble ? 'second' : 'point';
+      out.push(this._at(p));
     } else if (this.pts.size === 2) {
-      if (this.mode === 'drag') out.push({ abs: toAbs(this.start.lastFx, this.start.lastFy) }, { button: 0, down: false });
+      if (this.mode === 'drag') out.push({ button: 0, down: false });
       this.mode = 'scroll';
+      this.lastTap = null;
       this.acc = [0, 0];
       this.last = this._centroid();
+      this.scroll = { t, travel: 0 };
     }
     return out;
   }
@@ -44,38 +69,61 @@ export class TouchScreen {
   move(p) {
     if (!this.pts.has(p.id)) return [];
     this.pts.set(p.id, p);
-    if (this.mode === 'pending' && Math.hypot(p.x - this.start.x, p.y - this.start.y) > SLOP_PX) {
-      this.mode = 'drag';
-      this.start.lastFx = p.fx; this.start.lastFy = p.fy;
-      return [{ abs: toAbs(this.start.fx, this.start.fy) }, { button: 0, down: true }, { abs: toAbs(p.fx, p.fy) }];
+    switch (this.mode) {
+      case 'point':
+        if (dist(this.start, p) > SLOP_PX) this.start.moved = true;
+        return [this._at(p)];
+      case 'second':
+        if (dist(this.start, p) > SLOP_PX) {                       // double tap + move = drag
+          this.mode = 'drag';
+          return [{ button: 0, down: true }, this._at(p)];
+        }
+        return [];
+      case 'drag':
+        return [this._at(p)];
+      case 'scroll':
+        return this._scroll();
+      default:
+        return [];
     }
-    if (this.mode === 'drag') {
-      this.start.lastFx = p.fx; this.start.lastFy = p.fy;
-      return [{ abs: toAbs(p.fx, p.fy) }];
-    }
-    if (this.mode === 'scroll') return this._scroll();
-    return [];
   }
 
   up(p, t) {
     if (!this.pts.has(p.id)) return [];
     this.pts.delete(p.id);
     const out = [];
-    if (this.mode === 'pending') {
-      const button = t - this.start.t >= LONG_PRESS_MS ? 1 : 0;   // long press = right click
-      out.push({ abs: toAbs(this.start.fx, this.start.fy) }, { button, down: true }, { button, down: false });
-    } else if (this.mode === 'drag') {
-      out.push({ abs: toAbs(p.fx, p.fy) }, { button: 0, down: false });
+    switch (this.mode) {
+      case 'point':
+        this.lastTap = !this.start.moved && t - this.start.t <= TAP_MS ? { x: this.start.x, y: this.start.y, t } : null;
+        break;
+      case 'second':
+        if (t - this.start.t <= TAP_MS) {                          // the second tap of a double tap: click
+          out.push(this._at(this.start), { button: 0, down: true }, { button: 0, down: false });
+        }
+        this.lastTap = null;
+        break;
+      case 'drag':
+        out.push(this._at(p), { button: 0, down: false });
+        this.lastTap = null;
+        break;
+      case 'scroll':
+        if (t - this.scroll.t <= TAP_MS && this.scroll.travel <= SLOP_PX) {   // quick two-finger tap
+          out.push({ abs: toAbs(this.pos[0], this.pos[1]) }, { button: 1, down: true }, { button: 1, down: false });
+        }
+        this.mode = 'done';                                         // the remaining finger does nothing
+        break;
+      default:
+        break;
     }
-    if (this.pts.size === 0) this.reset();
-    else if (this.mode !== 'scroll') this.mode = 'done';      // leftover finger after a tap/drag: ignore it
+    if (this.pts.size === 0) this._gesture();
     return out;
   }
 
-  // Touch cancelled (incoming call, page hidden): never leave a button down.
+  // Touch cancelled (incoming call, page hidden, lock pressed): never leave a button down.
   cancel() {
     const out = this.mode === 'drag' ? [{ button: 0, down: false }] : [];
-    this.reset();
+    this._gesture();
+    this.lastTap = null;
     return out;
   }
 
@@ -88,15 +136,17 @@ export class TouchScreen {
   // Natural scrolling, like any phone: fingers up = content up = wheel down.
   _scroll() {
     const c = this._centroid();
-    this.acc[0] += c[1] - this.last[1];
-    this.acc[1] += c[0] - this.last[0];
+    const dx = c[0] - this.last[0], dy = c[1] - this.last[1];
+    this.scroll.travel += Math.hypot(dx, dy);
+    this.acc[0] += dy;
+    this.acc[1] += dx;
     this.last = c;
     const v = Math.trunc(this.acc[0] / SCROLL_STEP_PX);
     const h = Math.trunc(this.acc[1] / SCROLL_STEP_PX);
     if (!v && !h) return [];
     this.acc[0] -= v * SCROLL_STEP_PX;
     this.acc[1] -= h * SCROLL_STEP_PX;
-    return [{ scroll: [v || 0, h ? -h : 0] }];   // never -0
+    return [{ scroll: [v || 0, h ? -h : 0] }];                      // never -0
   }
 }
 

@@ -1,6 +1,6 @@
 # linkONE: project context for Claude Code
 
-linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.12.1. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
+linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.13.0. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
 
 ## Architecture (read this before changing anything)
 
@@ -34,7 +34,7 @@ make -C engine                                   # build engine
 engine/engined --dry-run --socket /tmp/dry.sock  # ALWAYS pass --socket: default path would delete the real engine's socket
 python3 -m venv .venv && .venv/bin/pip install -e 'server[dev]'
 .venv/bin/python -m pytest server                # ~250 tests (auth, protocol, keymap vs kernel header, control socket, CLI, ...)
-(cd web && node --test tests/*.test.mjs)         # 64 tests; Node 22 needs the explicit glob
+(cd web && node --test tests/*.test.mjs)         # 71 tests; Node 22 needs the explicit glob
 ./install.sh   /  ./uninstall.sh [--purge]       # user-level install; LINKONE_SKIP_SYSTEMD=1 for sandbox/fake-HOME tests
 linkone status | pair | devices | revoke <id> | qr | doctor | cert | macro init|list|check | mirror test|forget
 ```
@@ -43,19 +43,19 @@ Gotchas: delete `__pycache__` after mutation tests (same-size edits in the same 
 
 ## Testing standard
 
-Unit tests, contract tests (the web key names are checked against the server; the keymap against `/usr/include/linux/input-event-codes.h`), mutation checks for security-relevant code (prove the test fails when the check is removed), and headless-Chrome end-to-end with real touch events against a real server plus the engine in `--dry-run`. `python tools/e2e/e2e.py` runs the real server (TLS) + engine in `--dry-run` through a protocol client and headless Chrome with real touch events (32 checks incl. screen mirror with the GStreamer test pattern, uses a temp dir, touches nothing real); `tools/e2e/latency.py` prints the loopback latency floor. Run both before a release.
+Unit tests, contract tests (the web key names are checked against the server; the keymap against `/usr/include/linux/input-event-codes.h`), mutation checks for security-relevant code (prove the test fails when the check is removed), and headless-Chrome end-to-end with real touch events against a real server plus the engine in `--dry-run`. `python tools/e2e/e2e.py` runs the real server (TLS) + engine in `--dry-run` through a protocol client and headless Chrome with real touch events (39 checks incl. screen mirror gestures with the GStreamer test pattern, uses a temp dir, touches nothing real); `tools/e2e/latency.py` prints the loopback latency floor. Run both before a release.
 
 ## State of the project
 
-Done and confirmed on my phone/PC: Units 1 to 8 (engine, server + pairing, trackpad, keyboard, CLI/packaging, HTTPS with local CA, media keys, lock/suspend/poweroff with hold). Still worth recording: latency numbers in `LATENCY.md` over HTTPS.
+Units 1 to 12 are built and tested (engine, server + pairing, trackpad, keyboard, CLI/packaging, HTTPS with a local CA, media keys, lock/suspend/power with hold, unpair, macro deck, system monitor, screen mirror with touchpad-style touch mode, touch lock, large and full screen). Confirmed on my phone/PC through Unit 12's mirror. Not yet verified on real hardware: macro `launch` under systemd, mirror capture under the systemd service, multi-monitor mirror (absolute coordinates span the whole desktop). Latency numbers over real Wi-Fi are still to be recorded in `LATENCY.md`.
 
-Known limits: HTTPS uses a user-installed local CA (Unit 7); Unicode typing uses the GTK/IBus Ctrl+Shift+U trick (best effort); engine-backlog overflow now resets the engine connection (the engine releases all keys) instead of dropping a key-up; the WebSocket Origin allowlist is computed at start-up, so restart the server after an IP change.
+Known limits: HTTPS uses a user-installed local CA (Unit 7); Unicode typing uses the GTK/IBus Ctrl+Shift+U trick (best effort); the WebSocket Origin allowlist is computed at start-up, so restart the server after an IP change; mirror is JPEG (about 13-16 Mbit/s at 1024 px on a busy desktop), H.264 would cut that about five times but x264 is GPL; one mirror viewer at a time; mirror assumes a single monitor.
 
 ## Roadmap (suggested order)
 
 1. (done in code) HTTPS with a local name-constrained CA, not mkcert.
 2. (done, Unit 8) media keys + lock/suspend/poweroff. 3. (done, Unit 10) macro deck. 4. (done, Unit 11) live system monitor. 5. Local voice commands (Whisper.cpp + small local model, confirmation before acting).
-6. (Unit 12, code done; real portal capture on the PC and the phone UI unverified) screen mirror with touch-screen mode (button swaps the trackpad for the live desktop; taps map to absolute coordinates). Needs: an absolute-pointer virtual device and protocol message in the engine, a binary video channel plus UI toggle, capture through the GNOME screen-share portal (permission prompt on the PC). Do HTTPS first; a screen stream is sensitive. Build capture as a separate on-demand component.
+6. (done, Unit 12, confirmed working on my phone) screen mirror with touchpad-style touch mode, lock, large, full screen (button swaps the trackpad for the live desktop; taps map to absolute coordinates). Needs: an absolute-pointer virtual device and protocol message in the engine, a binary video channel plus UI toggle, capture through the GNOME screen-share portal (permission prompt on the PC). Do HTTPS first; a screen stream is sensitive. Build capture as a separate on-demand component.
 
 ## How I want you to work
 

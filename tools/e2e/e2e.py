@@ -375,6 +375,13 @@ def abs_events(lines):
 
 
 async def mirror_checks(c, st, tap, hold) -> None:
+    def left_clicks(mark):
+        return [e for e in st.ev_lines()[mark:] if "code=272 value=1" in e]
+
+    async def touch(kind, pts):
+        await c.call("Input.dispatchTouchEvent", type=kind,
+                     touchPoints=[{"x": x_, "y": y_, "id": i + 1} for i, (x_, y_) in enumerate(pts)])
+
     await tap("#mirror-toggle")
     check(await wait_for_js(c, "document.getElementById('pad').hidden && !document.getElementById('screenwrap').hidden", 3),
           "Mirror swaps the trackpad for the live screen")
@@ -383,38 +390,97 @@ async def mirror_checks(c, st, tap, hold) -> None:
     x, y, w, h = await c.center("#screen")
     tx, ty = x - w / 4, y + h / 4                               # 25 % across, 75 % down
 
+    # 1. one tap only POINTS: the pointer goes there, nothing is clicked
     mark = len(st.ev_lines())
-    await c.touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.05); await c.touch("touchEnd", [])
-    ok = await wait_for(lambda: any("code=272 value=0" in e for e in st.ev_lines()[mark:]))
+    await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.05); await touch("touchEnd", [])
+    await asyncio.sleep(0.5)
     xs, ys = abs_events(st.ev_lines()[mark:])
-    check(ok and xs and abs(xs[0] - 16384) < 400 and abs(ys[0] - 49151) < 400,
-          f"a tap at 25%/75% of the picture moves the absolute pointer there and left-clicks (got {xs[:1]}, {ys[:1]})")
+    check(xs and abs(xs[0] - 16384) < 400 and abs(ys[0] - 49151) < 400 and not left_clicks(mark),
+          f"a single tap moves the pointer to 25%/75% but does NOT click (got {xs[:1]}, {ys[:1]})")
 
+    # 2. resting a finger, then sliding it, never clicks
     mark = len(st.ev_lines())
-    await c.touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.7); await c.touch("touchEnd", [])
-    check(await wait_for(lambda: any("code=273 value=1" in e for e in st.ev_lines()[mark:])),
-          "a long press right-clicks")
+    await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.8)
+    for i in range(1, 6):
+        await touch("touchMove", [(tx + i * 10, ty)]); await asyncio.sleep(0.02)
+    await touch("touchEnd", [])
+    await asyncio.sleep(0.4)
+    xs, _ = abs_events(st.ev_lines()[mark:])
+    check(len(xs) >= 3 and xs[-1] > xs[0] and not left_clicks(mark),
+          "resting and sliding one finger moves the pointer like a touchpad, with no click")
 
+    # 3. double tap clicks
+    await asyncio.sleep(0.6)                                    # forget the previous taps
     mark = len(st.ev_lines())
-    await c.touch("touchStart", [(tx, ty)])
+    for _ in range(2):
+        await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.04); await touch("touchEnd", [])
+        await asyncio.sleep(0.1)
+    check(await wait_for(lambda: len(left_clicks(mark)) == 1), "a double tap left-clicks (once)")
+
+    # 4. double tap, hold, drag = button held while moving
+    await asyncio.sleep(0.6)
+    mark = len(st.ev_lines())
+    await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.04); await touch("touchEnd", [])
+    await asyncio.sleep(0.1)
+    await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.05)
     for i in range(1, 8):
-        await c.touch("touchMove", [(tx + i * 12, ty - i * 6)])
-        await asyncio.sleep(0.02)
-    await c.touch("touchEnd", [])
+        await touch("touchMove", [(tx + i * 12, ty - i * 6)]); await asyncio.sleep(0.02)
+    await touch("touchEnd", [])
     await wait_for(lambda: "EV type=1 code=272 value=0" in st.ev_lines()[mark:])
     seq = [e for e in st.ev_lines()[mark:] if "code=272" in e]
     xs, _ = abs_events(st.ev_lines()[mark:])
-    check(seq[:1] == ["EV type=1 code=272 value=1"] and seq[-1:] == ["EV type=1 code=272 value=0"]
-          and len(xs) >= 3 and xs[-1] > xs[0], "a drag presses, follows the finger, and releases")
+    check(seq == ["EV type=1 code=272 value=1", "EV type=1 code=272 value=0"] and len(xs) >= 3 and xs[-1] > xs[1],
+          "double tap + hold + drag presses, follows the finger, and releases")
+
+    # 5. two-finger tap = right click
+    await asyncio.sleep(0.6)
+    mark = len(st.ev_lines())
+    await touch("touchStart", [(tx, ty), (tx + 60, ty)]); await asyncio.sleep(0.05); await touch("touchEnd", [])
+    check(await wait_for(lambda: any("code=273 value=1" in e for e in st.ev_lines()[mark:])),
+          "a two-finger tap right-clicks")
+
+    # 6. touch lock: fingers are ignored, then unlock works again
+    await tap("#touch-lock")
+    check(await wait_for_js(c, "document.getElementById('screenwrap').classList.contains('locked')", 2), "Lock touch turns on")
+    mark = len(st.ev_lines())
+    for _ in range(2):
+        await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.04); await touch("touchEnd", [])
+        await asyncio.sleep(0.1)
+    await asyncio.sleep(0.5)
+    check(not any("dev=abs" in e or "code=272" in e for e in st.ev_lines()[mark:]),
+          "while locked, touches on the screen do nothing (no pointer move, no click)")
+    await tap("#touch-lock")
+    mark = len(st.ev_lines())
+    await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.05); await touch("touchEnd", [])
+    check(await wait_for(lambda: any("dev=abs" in e for e in st.ev_lines()[mark:])), "unlocking brings touch back")
+
+    # 7. Large and full screen
+    # Large helps where height is the limit: a landscape phone. (Portrait is width-limited.)
+    await c.call("Emulation.setDeviceMetricsOverride", width=860, height=412, deviceScaleFactor=2, mobile=True)
+    await asyncio.sleep(0.4)
+    before = await c.js("document.getElementById('screen').getBoundingClientRect().height")
+    await tap("#screen-large")
+    await asyncio.sleep(0.3)
+    after = await c.js("document.getElementById('screen').getBoundingClientRect().height")
+    check(after > before * 1.3, f"Large makes the picture bigger on a landscape phone ({before:.0f}px -> {after:.0f}px tall)")
+    await tap("#screen-large")
+    await c.call("Emulation.setDeviceMetricsOverride", width=412, height=860, deviceScaleFactor=2, mobile=True)
+    await asyncio.sleep(0.3)
+    await tap("#screen-full")
+    fs = await wait_for_js(c, "document.fullscreenElement === document.getElementById('screenwrap')", 3)
+    check(fs, "Full screen puts the picture into browser fullscreen")
+    if fs:
+        await tap("#screen-full")
+        await wait_for_js(c, "!document.fullscreenElement", 3)
 
     server_pid = str(st.procs[-1].pid)
     check(subprocess.run(["pgrep", "-P", server_pid], capture_output=True).returncode == 0,
           "while mirroring, the server has a capture child process")
-    await tap("#mirror-toggle")
+    await tap("#screen-close")
     # children of the server process, not a text search (that would match this test's own command line)
     gone = await wait_for(lambda: subprocess.run(["pgrep", "-P", server_pid], capture_output=True).returncode != 0, 5)
     check(gone and await wait_for_js(c, "!document.getElementById('pad').hidden", 2),
-          "turning Mirror off stops the capture process and brings the trackpad back")
+          "Close stops the capture process and brings the trackpad back")
 
 
 async def wait_for_js(c: Cdp, expr: str, timeout: float) -> bool:

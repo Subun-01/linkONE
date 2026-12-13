@@ -88,9 +88,11 @@ interpreter), `denied` (declined on the PC), `timeout` (dialog not answered in 1
 `no_portal`, `missing_gstreamer`, `capture_failed`, `capture_ended`. The capture stops on
 `{"t":"mirror","on":false}`, disconnect, unpair, or when the capture process exits.
 
-Touch-screen mode sends `ABS` (0x06) positions computed from where the finger is on the picture,
-plus the usual `BUTTON` and `SCROLL` frames: tap = left click, hold 500 ms = right click,
-drag = left button held, two fingers = scroll.
+Touch-screen mode behaves like a touchpad, so a resting finger never clicks. It sends `ABS` (0x06)
+positions computed from where the finger is on the picture, plus the usual `BUTTON` and `SCROLL`
+frames: one finger = the pointer follows (no click), double tap = left click, double tap then
+hold and drag = left button held, two-finger tap = right click, two fingers = scroll. The
+gesture rules live in the phone (`web/touchscreen.js`); the protocol carries only the results.
 
 ### Monitor messages
 

@@ -82,8 +82,20 @@ Tap the status bar to show latency numbers.
 
 ## Screen mirror (touch-screen mode)
 
-Tap **Mirror**: the trackpad becomes a live picture of your PC screen. Tap to click, hold to
-right-click, drag to select or move windows, two fingers to scroll. The first time, GNOME asks
+Tap **Mirror**: the trackpad becomes a live picture of your PC screen. It behaves like a
+touchpad, so touching never clicks by accident:
+
+| Gesture | Does |
+|---|---|
+| one finger (touch or slide) | the pointer follows your finger |
+| double tap | left click |
+| double tap, hold, then drag | drag or select with the button held |
+| two-finger tap | right click |
+| two fingers drag | scroll |
+
+Buttons under the picture: **Lock touch** (fingers are ignored, handy when the phone is resting
+in your hand), **Large**, **Full screen** (also turns the phone to landscape if the browser
+allows) and **Close**. The first time, GNOME asks
 on the PC which screen to share; allow it (it is remembered; `linkone mirror forget` undoes
 that). While mirroring, GNOME shows its screen-sharing icon in the top bar.
 

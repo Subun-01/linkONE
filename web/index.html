@@ -29,7 +29,13 @@
   <main id="pad-screen" hidden>
     <div id="pad" aria-label="Trackpad"><span>Trackpad</span></div>
     <div id="screenwrap" hidden>
-      <canvas id="screen" width="16" height="9" aria-label="PC screen: tap to click, hold to right-click, drag, two fingers to scroll"></canvas>
+      <canvas id="screen" width="16" height="9" aria-label="PC screen. One finger points, double tap clicks, double tap and drag drags, two-finger tap right-clicks, two fingers scroll"></canvas>
+      <div id="screenbar">
+        <button id="touch-lock" type="button" class="chip">Lock touch</button>
+        <button id="screen-large" type="button" class="chip">Large</button>
+        <button id="screen-full" type="button" class="chip">Full screen</button>
+        <button id="screen-close" type="button" class="chip danger">Close</button>
+      </div>
     </div>
     <p id="mirror-note" class="note" aria-live="polite"></p>
     <div id="buttons">
