@@ -78,6 +78,16 @@ A paired phone can lock, suspend or power off the PC. This is deliberate and lim
 - A phone can unpair itself (`{"t":"unpair"}`): the token hash is deleted before the reply, so the
   token is dead even if the phone keeps a copy. A phone cannot unpair any other device.
 
+## Macro deck
+
+A macro can launch a program, so `macros.json` is as sensitive as your shell rc files.
+- The phone sends only an id; it never sees or supplies keys, text, programs or arguments.
+- The file must be owned by you and not group/world-writable, else the whole deck is disabled
+  (fail closed). Any invalid entry disables the whole file, so a typo never half-loads.
+- `launch` is an argument list run without a shell; the program is resolved to an absolute path
+  at load time. There is no `shell` macro type on purpose.
+- `confirm: true` macros need the server-timed hold; every run is logged with the device name.
+
 ## Not covered
 
 - A compromised phone or a compromised PC account.

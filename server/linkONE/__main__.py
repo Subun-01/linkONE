@@ -19,6 +19,7 @@ from . import cli, net, paths, tls
 from .auth import PIN_TTL, AuthManager
 from .control import ControlServer, Controller
 from .engine_client import EngineClient
+from .macros import MacroDeck
 from .mdns import Advertiser
 from .static import make_process_request
 from .ws_server import MAX_MESSAGE_BYTES, Server
@@ -43,9 +44,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 async def amain(args: argparse.Namespace) -> None:
-    auth = AuthManager(args.state_dir or paths.state_dir())
+    state = args.state_dir or paths.state_dir()
+    auth = AuthManager(state)
     engine = EngineClient(args.engine_socket)
-    server = Server(auth, engine)
+    server = Server(auth, engine, macros=MacroDeck(state / "macros.json"))
     ips = net.lan_ips()
     ssl_ctx = None
     if args.insecure_http:

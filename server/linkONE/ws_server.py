@@ -12,6 +12,7 @@ from websockets.exceptions import ConnectionClosed
 from . import keymap
 from .auth import AuthManager, PairingError
 from .engine_client import EngineClient
+from .macros import MacroDeck
 from .system_actions import SystemActions
 from .protocol import RELEASE_ALL, ProtocolError, encode_key, parse_input_frame, release_message
 
@@ -45,8 +46,10 @@ class RateLimiter:
 
 
 class Server:
-    def __init__(self, auth: AuthManager, engine: EngineClient, system: SystemActions | None = None) -> None:
+    def __init__(self, auth: AuthManager, engine: EngineClient, system: SystemActions | None = None,
+                 macros: MacroDeck | None = None) -> None:
         self._system = system or SystemActions()
+        self._macros = macros
         self._auth = auth
         self._engine = engine
         self._sessions: dict[str, set] = {}  # device id -> live connections
@@ -196,6 +199,8 @@ class Server:
                 pass
             await self._fail(ws, CLOSE_AUTH, "unpaired")
             return False
+        if kind in ("macros", "macro_arm", "macro", "macro_cancel"):
+            return await self._handle_macro(ws, kind, msg, arms, who)
         if kind in ("system_arm", "system", "system_cancel"):
             try:
                 if kind == "system_arm":
@@ -216,6 +221,47 @@ class Server:
             return True
         await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
         return False
+
+    async def _handle_macro(self, ws, kind: str, msg: dict, arms: dict[str, float], who: str) -> bool:
+        deck = self._macros
+        try:
+            if kind == "macros":
+                items, error = deck.listing() if deck else ([], None)
+                reply = {"t": "macros", "items": items}
+                if error:
+                    reply["error"] = "bad_config"     # details stay on the PC (linkone macro check)
+                await ws.send(json.dumps(reply))
+                return True
+            if kind == "macro_cancel":
+                for key in [k for k in arms if k.startswith("macro:")]:
+                    del arms[key]
+                return True
+            if deck is None:
+                MacroDeck.validate_id(msg.get("id"))
+                await ws.send(json.dumps({"t": "macro_result", "id": msg.get("id"), "ok": False, "error": "unknown_macro"}))
+                return True
+            if kind == "macro_arm":
+                deck.arm(arms, msg.get("id"))
+                return True
+            mid = msg.get("id")
+            macro, error = deck.prepare(arms, mid, who)
+        except ProtocolError:
+            await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
+            return False
+        if macro is not None:
+            if macro.kind == "keys":
+                for codes in macro.chords:
+                    self._tap(list(codes))
+                    await asyncio.sleep(keymap.PACE)
+            elif macro.kind == "text":
+                await self._type(ws, list(keymap.text_chords(macro.text)))
+            elif not await deck.launch(macro):
+                error = "failed"
+        reply = {"t": "macro_result", "id": mid, "ok": error is None}
+        if error:
+            reply["error"] = error
+        await ws.send(json.dumps(reply))
+        return True
 
     # --- typing ------------------------------------------------------------------
 

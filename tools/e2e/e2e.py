@@ -80,6 +80,12 @@ class Stack:
                     "PATH": f"{tmp / 'bin'}:{os.environ['PATH']}"}
         self.engine_log, self.server_log = tmp / "engine.log", tmp / "server.log"
         self.ca = tmp / "cfg" / "linkone" / "tls" / "ca.crt"
+        (tmp / "cfg" / "linkone").mkdir(parents=True)
+        deck = tmp / "cfg" / "linkone" / "macros.json"
+        deck.write_text(json.dumps({"macros": [
+            {"id": "copy", "label": "Copy", "keys": ["ctrl+c"]},
+            {"id": "close", "label": "Close", "keys": ["alt+f4"], "confirm": True}]}))
+        deck.chmod(0o600)
 
     def start(self) -> None:
         eng = ROOT / "engine" / "engined"
@@ -288,6 +294,38 @@ async def browser_checks(st: Stack, pin: str) -> None:
             await c.touch("touchStart", [(px, py)]); await asyncio.sleep(0.05); await c.touch("touchEnd", [])
             check(await wait_for(lambda: any("code=164 value=1" in e for e in st.ev_lines()[mark:])),
                   "tapping play/pause in the page sends keycode 164 to the engine")
+
+            async def tap(sel):
+                x_, y_, *_ = await c.center(sel)
+                await c.touch("touchStart", [(x_, y_)]); await asyncio.sleep(0.05); await c.touch("touchEnd", [])
+
+            async def hold(sel, seconds):
+                x_, y_, *_ = await c.center(sel)
+                await c.touch("touchStart", [(x_, y_)]); await asyncio.sleep(seconds); await c.touch("touchEnd", [])
+
+            await tap("#macros-toggle")
+            check(await wait_for_js(c, "document.querySelectorAll('#macros .macrokeys button').length === 2", 3),
+                  "Macros lists the PC's deck (2 buttons)")
+            mark = len(st.ev_lines())
+            await tap("#macros button[data-id=copy]")
+            check(await wait_for(lambda: any("code=29 value=1" in e for e in st.ev_lines()[mark:])
+                                 and any("code=46 value=1" in e for e in st.ev_lines()[mark:])),
+                  "tapping the Copy macro sends ctrl+c")
+            mark = len(st.ev_lines())
+            await hold("#macros button[data-id=close]", 1.0)
+            await asyncio.sleep(0.3)
+            check(not any("code=62 value=1" in e for e in st.ev_lines()[mark:]),
+                  "a 1 s hold on a confirm-macro does nothing")
+            await hold("#macros button[data-id=close]", 3.3)
+            check(await wait_for(lambda: any("code=62 value=1" in e for e in st.ev_lines()[mark:])),
+                  "a 3 s touch hold on a confirm-macro sends alt+f4")
+            await tap("#macros-toggle")
+
+            await tap("#power-toggle")
+            await hold("#power .syskeys button.hold:nth-child(3)", 3.3)
+            check(await wait_for(lambda: "systemctl poweroff" in read(st.tmp / "fake_cmds.log"), 3),
+                  "a 3 s touch hold on Power off runs the (fake) poweroff command")
+            await tap("#power-toggle")
 
             # Unpair from the page: confirm() is answered "yes" for the test
             await c.js("window.confirm = () => true; true")

@@ -61,9 +61,21 @@ Text frames, JSON:
 | `{"t":"key","name":"c","mods":["ctrl"]}` | nothing (a key tap, see below) |
 | `{"t":"text","s":"Hello, wörld!"}` | nothing (types the text, see below) |
 | `{"t":"unpair"}` | `{"t":"unpaired"}`, then the server deletes this device's token and closes every session of it with 4001 `unpaired` / `revoked` |
+| `{"t":"macros"}` | `{"t":"macros","items":[{"id":"term","label":"Terminal","confirm":false}]}` (plus `"error":"bad_config"` if the PC's file is invalid) |
+| `{"t":"macro","id":"term"}` | `{"t":"macro_result","id":"term","ok":true}` or `...,"ok":false,"error":"..."}` |
+| `{"t":"macro_arm","id":"close"}` / `{"t":"macro_cancel"}` | nothing (hold-to-confirm, as for system actions) |
 | `{"t":"system_arm","action":"suspend"}` | nothing (starts the hold clock, see below) |
 | `{"t":"system_cancel"}` | nothing (clears every arm of this connection) |
 | `{"t":"system","action":"lock"}` | `{"t":"system_result","action":"lock","ok":true}` or `...,"ok":false,"error":"..."}` |
+
+### Macro messages
+
+The deck lives on the PC (`~/.config/linkone/macros.json`, see `linkone macro init`). The phone
+only ever receives `id`, `label`, `confirm` and only ever sends an `id`
+(`^[a-z0-9][a-z0-9_-]{0,31}$`; anything else is a protocol error). Errors in `macro_result`:
+`unknown_macro` (not in the current file), `not_armed` / `too_soon` / `expired` (a `confirm`
+macro needs `macro_arm` 2.5 to 15 s before `macro`), `cooldown` (1 s per macro), `failed`
+(a `launch` program could not be started). Macro arms are separate from system-action arms.
 
 ### System messages (lock, suspend, power off)
 

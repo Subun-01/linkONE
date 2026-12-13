@@ -1,6 +1,6 @@
 # linkONE: project context for Claude Code
 
-linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.9.0. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
+linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.10.0. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
 
 ## Architecture (read this before changing anything)
 
@@ -11,7 +11,7 @@ phone (Chrome PWA, vanilla JS) --WebSocket :8765--> server (Python asyncio, POLI
 ```
 
 - `engine/` C++ daemon `linkone-engined`: the only process that opens `/dev/uinput`. Single-threaded `poll()`, `SO_PEERCRED` same-uid check, bitset of held keys, `release_all()` on ANY client disconnect. `--dry-run` prints `EV type= code= value=` instead of touching the kernel. Wire structs in `engine/protocol.h` (static_assert'ed sizes).
-- `server/linkONE/` Python package: `ws_server.py` (WebSocket handler, rate limit, held-input tracking, session registry), `protocol.py` (validate/clamp/re-encode binary frames), `keymap.py` (US-QWERTY, server owns the layout), `auth.py` (PIN pairing, hashed tokens, lockout, revoke), `engine_client.py` (non-blocking SEQPACKET client, droppable moves vs queued key/button messages), `static.py` (serves `web/` with strict CSP), `system_actions.py` (lock/suspend/poweroff: fixed commands, server-timed 2.5 s hold, cooldown), `tls.py` (local name-constrained CA + server cert via the openssl CLI; `linkone cert`), `control.py` + `cli.py` (local management channel and `linkone` command), `paths.py`, `net.py`, `mdns.py`.
+- `server/linkONE/` Python package: `ws_server.py` (WebSocket handler, rate limit, held-input tracking, session registry), `protocol.py` (validate/clamp/re-encode binary frames), `keymap.py` (US-QWERTY, server owns the layout), `auth.py` (PIN pairing, hashed tokens, lockout, revoke), `engine_client.py` (non-blocking SEQPACKET client, droppable moves vs queued key/button messages), `static.py` (serves `web/` with strict CSP), `system_actions.py` (lock/suspend/poweroff: fixed commands; `HoldGate` = server-timed 2.5 s hold), `macros.py` (macro deck from macros.json: keys/text/launch, no shell, fail-closed, 0600-only), `tls.py` (local name-constrained CA + server cert via the openssl CLI; `linkone cert`), `control.py` + `cli.py` (local management channel and `linkone` command), `paths.py`, `net.py`, `mdns.py`.
 - `web/` phone app, no build step. Pure logic (`gestures.js`, `keyboard.js`) is Node-testable; DOM glue (`trackpad.js`, `keypanel.js`, `ws.js`, `app.js`) is covered by headless-Chrome tests.
 - `system/` udev rule (uaccess), module config, systemd USER units, root-needing `install-system.sh`. `install.sh` / `uninstall.sh` are non-root.
 - `docs/protocol.md` is the wire-protocol source of truth; `docs/threat-model.md` is the security model. Keep both in step with code.
@@ -33,17 +33,17 @@ Runtime paths: `$XDG_RUNTIME_DIR/linkone/{engine.sock,control.sock}` (dir 0700, 
 make -C engine                                   # build engine
 engine/engined --dry-run --socket /tmp/dry.sock  # ALWAYS pass --socket: default path would delete the real engine's socket
 python3 -m venv .venv && .venv/bin/pip install -e 'server[dev]'
-.venv/bin/python -m pytest server                # ~145 tests (auth, protocol, keymap vs kernel header, control socket, CLI, ...)
-(cd web && node --test tests/*.test.mjs)         # 47 tests; Node 22 needs the explicit glob
+.venv/bin/python -m pytest server                # ~205 tests (auth, protocol, keymap vs kernel header, control socket, CLI, ...)
+(cd web && node --test tests/*.test.mjs)         # 50 tests; Node 22 needs the explicit glob
 ./install.sh   /  ./uninstall.sh [--purge]       # user-level install; LINKONE_SKIP_SYSTEMD=1 for sandbox/fake-HOME tests
-linkone status | pair | devices | revoke <id> | qr | doctor
+linkone status | pair | devices | revoke <id> | qr | doctor | cert | macro init|list|check
 ```
 
 Gotchas: delete `__pycache__` after mutation tests (same-size edits in the same second can leave a stale .pyc). `systemd --user` and a real `/dev/uinput` are not available in the cloud sandbox: say what only my PC/phone can verify.
 
 ## Testing standard
 
-Unit tests, contract tests (the web key names are checked against the server; the keymap against `/usr/include/linux/input-event-codes.h`), mutation checks for security-relevant code (prove the test fails when the check is removed), and headless-Chrome end-to-end with real touch events against a real server plus the engine in `--dry-run`. `python tools/e2e/e2e.py` runs the real server (TLS) + engine in `--dry-run` through a protocol client and headless Chrome with real touch events (18 checks, uses a temp dir, touches nothing real); `tools/e2e/latency.py` prints the loopback latency floor. Run both before a release.
+Unit tests, contract tests (the web key names are checked against the server; the keymap against `/usr/include/linux/input-event-codes.h`), mutation checks for security-relevant code (prove the test fails when the check is removed), and headless-Chrome end-to-end with real touch events against a real server plus the engine in `--dry-run`. `python tools/e2e/e2e.py` runs the real server (TLS) + engine in `--dry-run` through a protocol client and headless Chrome with real touch events (23 checks, uses a temp dir, touches nothing real); `tools/e2e/latency.py` prints the loopback latency floor. Run both before a release.
 
 ## State of the project
 
@@ -54,7 +54,7 @@ Known limits: HTTPS uses a user-installed local CA (Unit 7); Unicode typing uses
 ## Roadmap (suggested order)
 
 1. (done in code) HTTPS with a local name-constrained CA, not mkcert.
-2. (done, Unit 8) media keys + lock/suspend/poweroff. 3. Whitelisted macro deck. 4. Live system monitor from /proc and /sys. 5. Local voice commands (Whisper.cpp + small local model, confirmation before acting).
+2. (done, Unit 8) media keys + lock/suspend/poweroff. 3. (done, Unit 10) macro deck. 4. Live system monitor from /proc and /sys. 5. Local voice commands (Whisper.cpp + small local model, confirmation before acting).
 6. Idea under discussion: screen mirror with touch-screen mode (button swaps the trackpad for the live desktop; taps map to absolute coordinates). Needs: an absolute-pointer virtual device and protocol message in the engine, a binary video channel plus UI toggle, capture through the GNOME screen-share portal (permission prompt on the PC). Do HTTPS first; a screen stream is sensitive. Build capture as a separate on-demand component.
 
 ## How I want you to work

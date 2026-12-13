@@ -80,6 +80,23 @@ The services start when you log in. Open the app on the phone and use it.
 
 Tap the status bar to show latency numbers.
 
+## Macro deck
+
+`linkone macro init` writes `~/.config/linkone/macros.json` (mode 0600). Each entry has an `id`,
+a `label` and exactly one of:
+
+```json
+{"macros": [
+  {"id": "terminal", "label": "Terminal", "keys": ["ctrl+alt+t"]},
+  {"id": "sig",      "label": "Signature", "text": "Best regards,\nMe"},
+  {"id": "files",    "label": "Files",    "launch": ["nautilus", "--new-window"]},
+  {"id": "close",    "label": "Close app", "keys": ["alt+f4"], "confirm": true}
+]}
+```
+
+`confirm: true` means a 3-second hold on the phone. Edits are picked up without a restart;
+`linkone macro check` tells you what is wrong if the phone says the file has an error.
+
 ## Managing it
 
 ```bash
@@ -88,6 +105,7 @@ linkone devices               # paired phones and whether they are online
 linkone revoke <id>           # unpair a phone (disconnects it immediately)
 linkone qr                    # QR of the URL again (no PIN)
 linkone cert                  # (re)create the certificate; shows the CA fingerprint
+linkone macro init|list|check # macro deck: example file, list, validate
 linkone doctor                # checks and the exact fix for each problem
 journalctl --user -u linkone-server -f
 systemctl --user restart linkone-server linkone-engine

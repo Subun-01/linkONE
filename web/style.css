@@ -95,12 +95,12 @@ button.link { background: none; border: 0; color: var(--muted); font-weight: 400
 .chip.on { border-color: var(--accent); color: var(--accent); }
 
 /* Power panel: hold buttons fill left to right while held (--p is 0..1). */
-#power { display: flex; flex-direction: column; gap: 8px; }
-#power[hidden] { display: none; }
-.syskeys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.syskeys button { position: relative; overflow: hidden; height: 52px; touch-action: none; padding: 0; }
-.syskeys button .fill { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--p, 0)); background: var(--accent); opacity: .55; }
-.syskeys button .lbl { position: relative; }
-.syskeys button.hold { border-color: #a33; }
+#power, #macros { display: flex; flex-direction: column; gap: 8px; }
+#power[hidden], #macros[hidden] { display: none; }
+.syskeys, .macrokeys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.syskeys button, .macrokeys button { position: relative; overflow: hidden; height: 52px; touch-action: none; padding: 0; }
+.syskeys button .fill, .macrokeys button .fill { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--p, 0)); background: var(--accent); opacity: .55; }
+.syskeys button .lbl, .macrokeys button .lbl { position: relative; }
+.syskeys button.hold, .macrokeys button.hold { border-color: #a33; }
 
 .chip.danger { border-color: #a33; color: #e88; }

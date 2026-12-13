@@ -3,15 +3,16 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import os
 import sys
 import time
 from pathlib import Path
 from typing import Callable
 
-from . import control, net, paths, tls
+from . import control, macros, net, paths, tls
 
-SUBCOMMANDS = {"pair", "devices", "revoke", "status", "qr", "doctor", "cert"}
+SUBCOMMANDS = {"pair", "devices", "revoke", "status", "qr", "doctor", "cert", "macro"}
 NOT_RUNNING = "linkONE server is not running.  Start it with:  systemctl --user start linkone-server"
 
 
@@ -126,6 +127,39 @@ def cmd_cert(args, out=print) -> int:
     return 0
 
 
+def cmd_macro(args, out=print) -> int:
+    """init: write an example deck (never overwrites). list / check: validate the file."""
+    path = args.file or paths.state_dir() / "macros.json"
+    if args.action == "init":
+        if path.exists():
+            out(f"{path} already exists; not touching it.")
+            return 1
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            json.dump(macros.EXAMPLE, fh, indent=2)
+            fh.write("\n")
+        out(f"Wrote an example deck to {path} (mode 0600). Edit it; the server picks up changes by itself.")
+        return 0
+    if not path.exists():
+        out(f"No macro file yet. Create an example with:  linkone macro init")
+        return 1
+    try:
+        deck = macros.load(path)
+    except macros.MacroConfigError as exc:
+        out(f"INVALID: {exc}")
+        out("The phone shows no macros until this is fixed.")
+        return 1
+    if args.action == "check":
+        out(f"OK: {len(deck)} macro(s) in {path}")
+        return 0
+    for m in deck:
+        what = {"keys": lambda: f"keys {len(m.chords)} chord(s)", "text": lambda: f"text ({len(m.text)} chars)",
+                "launch": lambda: "launch " + " ".join(m.argv)}[m.kind]()
+        out(f"{m.id:<16}{m.label:<{macros.MAX_LABEL + 2}}{'hold ' if m.confirm else ''}{what}")
+    return 0
+
+
 def cmd_qr(args, out=print) -> int:
     r = None if args.port else _try_status(args.sock)
     port = args.port or (r["port"] if r else paths.DEFAULT_PORT)
@@ -223,13 +257,16 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--light", action="store_true", help="invert the QR code for light-background terminals")
     ce = sub.add_parser("cert", help="create the local CA / server certificate; shows how to trust it on the phone")
     ce.add_argument("--tls-dir", type=Path, default=None, help=argparse.SUPPRESS)
+    mc = sub.add_parser("macro", help="macro deck: init (example file), list, check")
+    mc.add_argument("action", choices=["init", "list", "check"])
+    mc.add_argument("--file", type=Path, default=None, help=argparse.SUPPRESS)
     sub.add_parser("doctor", help="check the setup and say how to fix what is wrong")
     return p
 
 
 COMMANDS: dict[str, Callable] = {
     "pair": cmd_pair, "devices": cmd_devices, "revoke": cmd_revoke,
-    "status": cmd_status, "qr": cmd_qr, "doctor": cmd_doctor, "cert": cmd_cert,
+    "status": cmd_status, "qr": cmd_qr, "doctor": cmd_doctor, "cert": cmd_cert, "macro": cmd_macro,
 }
 
 

@@ -51,6 +51,31 @@ async def run_command(argv: list[str]) -> int:
         return 124
 
 
+class HoldGate:
+    """Server-timed "hold to confirm", shared by system actions and confirm-macros.
+
+    `arms` is per connection: key -> time armed. An arm is single-use, consumed by ANY check,
+    and must be between MIN_HOLD and ARM_TTL old.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+
+    def arm(self, arms: dict[str, float], key: str) -> None:
+        arms[key] = self._clock()
+
+    def check(self, arms: dict[str, float], key: str) -> str | None:
+        armed_at = arms.pop(key, None)      # consumed whatever happens next
+        if armed_at is None:
+            return "not_armed"
+        held = self._clock() - armed_at
+        if held < MIN_HOLD:
+            return "too_soon"
+        if held > ARM_TTL:
+            return "expired"
+        return None
+
+
 def validate_action(value: object) -> str:
     if not isinstance(value, str) or value not in ACTIONS:
         raise ProtocolError("unknown system action")
@@ -61,6 +86,7 @@ class SystemActions:
     def __init__(self, runner: Runner = run_command, clock: Callable[[], float] = time.monotonic) -> None:
         self._run = runner
         self._clock = clock
+        self._gate = HoldGate(clock)
         self._last_run: dict[str, float] = {}
 
     def arm(self, arms: dict[str, float], action: object) -> None:
@@ -68,7 +94,7 @@ class SystemActions:
         name = validate_action(action)
         if name not in NEEDS_HOLD:
             raise ProtocolError("this action needs no arming")
-        arms[name] = self._clock()
+        self._gate.arm(arms, name)
 
     @staticmethod
     def cancel(arms: dict[str, float]) -> None:
@@ -79,14 +105,9 @@ class SystemActions:
         name = validate_action(action)
         now = self._clock()
         if name in NEEDS_HOLD:
-            armed_at = arms.pop(name, None)      # consumed whatever happens next
-            if armed_at is None:
-                return "not_armed"
-            held = now - armed_at
-            if held < MIN_HOLD:
-                return "too_soon"
-            if held > ARM_TTL:
-                return "expired"
+            refused = self._gate.check(arms, name)
+            if refused:
+                return refused
         last = self._last_run.get(name)
         if last is not None and now - last < COOLDOWN[name]:
             return "cooldown"

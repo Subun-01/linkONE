@@ -3,6 +3,7 @@ import { Link } from './ws.js';
 import { Trackpad } from './trackpad.js';
 import { KeyPanel } from './keypanel.js';
 import { SysPanel } from './syspanel.js';
+import { MacroPanel } from './macropanel.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -43,6 +44,8 @@ const link = new Link({
     if (name === 'ready') { pad.start(); requestWakeLock(); } else { pad.stop(); }
   },
   system(msg) { power.onResult(msg); },
+  macros(msg) { deck.onDeck(msg); },
+  macroResult(msg) { deck.onResult(msg); },
   rtt(ms, engineUp) {
     rtts.push(ms);
     if (rtts.length > 60) rtts.shift();
@@ -67,6 +70,7 @@ const keys = new KeyPanel(link, {
 });
 
 const power = new SysPanel(link, { panel: $('power'), toggle: $('power-toggle'), note: $('power-note') });
+const deck = new MacroPanel(link, { panel: $('macros'), toggle: $('macros-toggle'), note: $('macros-note') });
 
 // --- unpair: the PC forgets this phone; a new PIN is needed to come back ------------------
 $('unpair').addEventListener('click', () => {
@@ -123,10 +127,10 @@ setInterval(() => {
 
 // --- phone lifecycle ----------------------------------------------------------------
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pad.cancel(); keys.reset(); power.cancel(); } else link.resume();
+  if (document.hidden) { pad.cancel(); keys.reset(); power.cancel(); deck.cancel(); } else link.resume();
 });
 window.addEventListener('blur', () => pad.cancel());
-window.addEventListener('pagehide', () => { pad.cancel(); power.cancel(); });
+window.addEventListener('pagehide', () => { pad.cancel(); power.cancel(); deck.cancel(); });
 
 // Keep the screen awake while connected. Chrome only offers this on HTTPS, so on plain
 // http it is simply unavailable and the phone may sleep (see docs).

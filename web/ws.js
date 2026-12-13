@@ -75,6 +75,10 @@ export class Link {
       }
     } else if (msg.t === 'unpaired') {
       this.unpaired = true;
+    } else if (msg.t === 'macros') {
+      if (this.ev.macros) this.ev.macros(msg);
+    } else if (msg.t === 'macro_result') {
+      if (this.ev.macroResult) this.ev.macroResult(msg);
     } else if (msg.t === 'system_result') {
       if (this.ev.system) this.ev.system(msg);
     } else if (msg.t === 'error') {
@@ -175,6 +179,11 @@ export class Link {
   sendSystemArm(action) { this._sendJson({ t: 'system_arm', action }); }
   sendSystemCancel() { this._sendJson({ t: 'system_cancel' }); }
   sendSystem(action) { this._sendJson({ t: 'system', action }); }
+  // Macro deck (docs/protocol.md): the phone only ever sends ids.
+  requestMacros() { this._sendJson({ t: 'macros' }); }
+  sendMacro(id) { this._sendJson({ t: 'macro', id }); }
+  sendMacroArm(id) { this._sendJson({ t: 'macro_arm', id }); }
+  sendMacroCancel() { this._sendJson({ t: 'macro_cancel' }); }
   _sendJson(obj) { if (this._canSend()) this.ws.send(JSON.stringify(obj)); }
 
   // Ask the PC to forget this phone. Only possible while connected: forgetting the token
