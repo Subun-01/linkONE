@@ -75,6 +75,8 @@ A paired phone can lock, suspend or power off the PC. This is deliberate and lim
   or a second phone cannot trigger them. Arms are single-use and expire.
 - Cooldowns stop repeated triggering; every action is logged with the device name.
 - Not covered: a stolen but still-paired phone can do all of this. Use `linkone revoke`.
+- A phone can unpair itself (`{"t":"unpair"}`): the token hash is deleted before the reply, so the
+  token is dead even if the phone keeps a copy. A phone cannot unpair any other device.
 
 ## Not covered
 

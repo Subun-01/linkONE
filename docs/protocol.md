@@ -60,6 +60,7 @@ Text frames, JSON:
 | `{"t":"release_all"}` | nothing |
 | `{"t":"key","name":"c","mods":["ctrl"]}` | nothing (a key tap, see below) |
 | `{"t":"text","s":"Hello, wörld!"}` | nothing (types the text, see below) |
+| `{"t":"unpair"}` | `{"t":"unpaired"}`, then the server deletes this device's token and closes every session of it with 4001 `unpaired` / `revoked` |
 | `{"t":"system_arm","action":"suspend"}` | nothing (starts the hold clock, see below) |
 | `{"t":"system_cancel"}` | nothing (clears every arm of this connection) |
 | `{"t":"system","action":"lock"}` | `{"t":"system_result","action":"lock","ok":true}` or `...,"ok":false,"error":"..."}` |

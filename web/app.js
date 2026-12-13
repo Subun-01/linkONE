@@ -25,6 +25,7 @@ const PAIR_ERRORS = {
   bad_pin: 'Wrong PIN. Check the PC and try again.',
   no_pairing_window: 'No PIN is active. On the PC run:  linkone pair',
   bad_token: 'This phone is no longer paired. Enter a new PIN.',
+  unpaired: 'This phone was unpaired. To pair again, run  linkone pair  on the PC.',
 };
 
 const rtts = [];
@@ -66,6 +67,12 @@ const keys = new KeyPanel(link, {
 });
 
 const power = new SysPanel(link, { panel: $('power'), toggle: $('power-toggle'), note: $('power-note') });
+
+// --- unpair: the PC forgets this phone; a new PIN is needed to come back ------------------
+$('unpair').addEventListener('click', () => {
+  if (!link.ready) { $('status-text').textContent = 'Connect first, then unpair.'; return; }
+  if (window.confirm('Unpair this phone? The PC will forget it and you will need a new PIN.')) link.unpair();
+});
 
 // --- pairing form -----------------------------------------------------------------
 $('pair-form').addEventListener('submit', (e) => {

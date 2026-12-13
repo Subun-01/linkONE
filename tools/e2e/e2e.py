@@ -288,6 +288,17 @@ async def browser_checks(st: Stack, pin: str) -> None:
             await c.touch("touchStart", [(px, py)]); await asyncio.sleep(0.05); await c.touch("touchEnd", [])
             check(await wait_for(lambda: any("code=164 value=1" in e for e in st.ev_lines()[mark:])),
                   "tapping play/pause in the page sends keycode 164 to the engine")
+
+            # Unpair from the page: confirm() is answered "yes" for the test
+            await c.js("window.confirm = () => true; true")
+            ux, uy, *_ = await c.center("#unpair")
+            await c.touch("touchStart", [(ux, uy)]); await c.touch("touchEnd", [])
+            check(await wait_for_js(c, "!document.getElementById('pair-screen').hidden && "
+                                       "/unpaired/.test(document.getElementById('pair-error').textContent) && "
+                                       "localStorage.getItem('linkone.token') === null", 5),
+                  "the Unpair button returns to the pairing screen and forgets the token")
+            check(await wait_for(lambda: "unpaired itself" in read(st.server_log), 3),
+                  "the server deleted that phone's pairing")
     finally:
         proc.terminate()
         try:

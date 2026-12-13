@@ -73,6 +73,8 @@ export class Link {
         this.pings.delete(msg.n);
         this.ev.rtt(performance.now() - t0, msg.engine);
       }
+    } else if (msg.t === 'unpaired') {
+      this.unpaired = true;
     } else if (msg.t === 'system_result') {
       if (this.ev.system) this.ev.system(msg);
     } else if (msg.t === 'error') {
@@ -89,6 +91,10 @@ export class Link {
       if (this.pairRequest) {
         this.ev.state('needs-pairing', this.lastError || 'bad_pin');  // wrong PIN: try again
         this.pairRequest = null;
+      } else if (this.unpaired) {
+        this.unpaired = false;
+        this.forget();                                               // we asked for it
+        this.ev.state('needs-pairing', 'unpaired');
       } else {
         this.forget();                                               // token revoked or unknown
         this.ev.state('needs-pairing', 'bad_token');
@@ -170,6 +176,14 @@ export class Link {
   sendSystemCancel() { this._sendJson({ t: 'system_cancel' }); }
   sendSystem(action) { this._sendJson({ t: 'system', action }); }
   _sendJson(obj) { if (this._canSend()) this.ws.send(JSON.stringify(obj)); }
+
+  // Ask the PC to forget this phone. Only possible while connected: forgetting the token
+  // locally without telling the PC would leave it valid there. Returns false if offline.
+  unpair() {
+    if (!this._canSend()) return false;
+    this.ws.send(JSON.stringify({ t: 'unpair' }));
+    return true;
+  }
 
   sendReleaseAll() {
     if (this._canSend()) this.ws.send(JSON.stringify({ t: 'release_all' }));

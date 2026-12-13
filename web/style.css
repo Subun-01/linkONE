@@ -102,3 +102,5 @@ button.link { background: none; border: 0; color: var(--muted); font-weight: 400
 .syskeys button .fill { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--p, 0)); background: var(--accent); opacity: .55; }
 .syskeys button .lbl { position: relative; }
 .syskeys button.hold { border-color: #a33; }
+
+.chip.danger { border-color: #a33; color: #e88; }

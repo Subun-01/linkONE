@@ -80,7 +80,7 @@ class Server:
             device_id = device["id"]
             self._sessions.setdefault(device_id, set()).add(ws)
             log.info("%s connected (%s)", device["name"], peer)
-            await self._serve(ws, holds, device["name"])
+            await self._serve(ws, holds, device["name"], device_id)
         except ConnectionClosed:
             pass
         finally:
@@ -130,7 +130,7 @@ class Server:
 
     # --- main loop ---------------------------------------------------------------
 
-    async def _serve(self, ws, holds: set[tuple[str, int]], who: str = "?") -> None:
+    async def _serve(self, ws, holds: set[tuple[str, int]], who: str = "?", device_id: str | None = None) -> None:
         arms: dict[str, float] = {}   # destructive actions this connection has armed (see system_actions)
         limiter = RateLimiter(RATE_PER_SECOND, RATE_BURST)
         async for message in ws:
@@ -150,11 +150,12 @@ class Server:
                 if cmd.hold is not None:
                     (holds.add if cmd.down else holds.discard)(cmd.hold)
             else:
-                if not await self._handle_control(ws, message, holds, arms, who):
+                if not await self._handle_control(ws, message, holds, arms, who, device_id):
                     return
 
     async def _handle_control(self, ws, raw: str, holds: set[tuple[str, int]],
-                              arms: dict[str, float] | None = None, who: str = "?") -> bool:
+                              arms: dict[str, float] | None = None, who: str = "?",
+                              device_id: str | None = None) -> bool:
         arms = {} if arms is None else arms
         msg = self._parse_json(raw)
         kind = msg.get("t") if msg else None
@@ -180,6 +181,21 @@ class Server:
                 return False
             await self._type(ws, chords)
             return True
+        if kind == "unpair":
+            # The phone removes its own pairing. Revoke FIRST, so the token is dead before
+            # anything else happens; then close every live session of this device.
+            if device_id is not None:
+                self._auth.revoke(device_id)
+                log.info("%s unpaired itself", who)
+                for other in list(self._sessions.get(device_id, ())):
+                    if other is not ws:
+                        await self._fail(other, CLOSE_AUTH, "revoked")
+            try:
+                await ws.send('{"t":"unpaired"}')
+            except ConnectionClosed:
+                pass
+            await self._fail(ws, CLOSE_AUTH, "unpaired")
+            return False
         if kind in ("system_arm", "system", "system_cancel"):
             try:
                 if kind == "system_arm":
