@@ -59,6 +59,17 @@ creates a local CA and a server certificate with the `openssl` CLI.
 - Pair with a PIN only while you are looking at the PC; the PIN window closes after one use.
 - If in doubt: `linkone revoke` and re-pair.
 
+## System actions (lock, suspend, power off)
+
+A paired phone can lock, suspend or power off the PC. This is deliberate and limited:
+- The phone names an action from a fixed list; the commands are constants run without a shell,
+  so there is nothing to inject into.
+- Suspend and power off require a hold that the **server** times (2.5 s minimum between
+  `system_arm` and `system` on the same connection). A buggy client, a stray replayed message
+  or a second phone cannot trigger them. Arms are single-use and expire.
+- Cooldowns stop repeated triggering; every action is logged with the device name.
+- Not covered: a stolen but still-paired phone can do all of this. Use `linkone revoke`.
+
 ## Not covered
 
 - A compromised phone or a compromised PC account.

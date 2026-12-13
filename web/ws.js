@@ -73,6 +73,8 @@ export class Link {
         this.pings.delete(msg.n);
         this.ev.rtt(performance.now() - t0, msg.engine);
       }
+    } else if (msg.t === 'system_result') {
+      if (this.ev.system) this.ev.system(msg);
     } else if (msg.t === 'error') {
       this.lastError = msg.code;
     }
@@ -162,6 +164,12 @@ export class Link {
   sendText(s) {
     if (this._canSend() && s) this.ws.send(JSON.stringify({ t: 'text', s }));
   }
+
+  // Power panel (docs/protocol.md). `system_arm` starts the server's hold clock.
+  sendSystemArm(action) { this._sendJson({ t: 'system_arm', action }); }
+  sendSystemCancel() { this._sendJson({ t: 'system_cancel' }); }
+  sendSystem(action) { this._sendJson({ t: 'system', action }); }
+  _sendJson(obj) { if (this._canSend()) this.ws.send(JSON.stringify(obj)); }
 
   sendReleaseAll() {
     if (this._canSend()) this.ws.send(JSON.stringify({ t: 'release_all' }));

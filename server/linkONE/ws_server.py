@@ -12,6 +12,7 @@ from websockets.exceptions import ConnectionClosed
 from . import keymap
 from .auth import AuthManager, PairingError
 from .engine_client import EngineClient
+from .system_actions import SystemActions
 from .protocol import RELEASE_ALL, ProtocolError, encode_key, parse_input_frame, release_message
 
 log = logging.getLogger("server")
@@ -44,7 +45,8 @@ class RateLimiter:
 
 
 class Server:
-    def __init__(self, auth: AuthManager, engine: EngineClient) -> None:
+    def __init__(self, auth: AuthManager, engine: EngineClient, system: SystemActions | None = None) -> None:
+        self._system = system or SystemActions()
         self._auth = auth
         self._engine = engine
         self._sessions: dict[str, set] = {}  # device id -> live connections
@@ -78,7 +80,7 @@ class Server:
             device_id = device["id"]
             self._sessions.setdefault(device_id, set()).add(ws)
             log.info("%s connected (%s)", device["name"], peer)
-            await self._serve(ws, holds)
+            await self._serve(ws, holds, device["name"])
         except ConnectionClosed:
             pass
         finally:
@@ -128,7 +130,8 @@ class Server:
 
     # --- main loop ---------------------------------------------------------------
 
-    async def _serve(self, ws, holds: set[tuple[str, int]]) -> None:
+    async def _serve(self, ws, holds: set[tuple[str, int]], who: str = "?") -> None:
+        arms: dict[str, float] = {}   # destructive actions this connection has armed (see system_actions)
         limiter = RateLimiter(RATE_PER_SECOND, RATE_BURST)
         async for message in ws:
             if not limiter.allow():
@@ -147,10 +150,12 @@ class Server:
                 if cmd.hold is not None:
                     (holds.add if cmd.down else holds.discard)(cmd.hold)
             else:
-                if not await self._handle_control(ws, message, holds):
+                if not await self._handle_control(ws, message, holds, arms, who):
                     return
 
-    async def _handle_control(self, ws, raw: str, holds: set[tuple[str, int]]) -> bool:
+    async def _handle_control(self, ws, raw: str, holds: set[tuple[str, int]],
+                              arms: dict[str, float] | None = None, who: str = "?") -> bool:
+        arms = {} if arms is None else arms
         msg = self._parse_json(raw)
         kind = msg.get("t") if msg else None
         if kind == "ping" and isinstance(msg.get("n"), int):
@@ -174,6 +179,24 @@ class Server:
                 await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
                 return False
             await self._type(ws, chords)
+            return True
+        if kind in ("system_arm", "system", "system_cancel"):
+            try:
+                if kind == "system_arm":
+                    self._system.arm(arms, msg.get("action"))
+                    return True
+                if kind == "system_cancel":
+                    self._system.cancel(arms)
+                    return True
+                action = msg.get("action")
+                error = await self._system.execute(arms, action, who)
+            except ProtocolError:
+                await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
+                return False
+            reply = {"t": "system_result", "action": action, "ok": error is None}
+            if error:
+                reply["error"] = error
+            await ws.send(json.dumps(reply))
             return True
         await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
         return False

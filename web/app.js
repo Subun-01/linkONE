@@ -2,6 +2,7 @@
 import { Link } from './ws.js';
 import { Trackpad } from './trackpad.js';
 import { KeyPanel } from './keypanel.js';
+import { SysPanel } from './syspanel.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -40,6 +41,7 @@ const link = new Link({
     $('pair-error').textContent = needsPairing && detail ? (PAIR_ERRORS[detail] || 'Pairing failed.') : '';
     if (name === 'ready') { pad.start(); requestWakeLock(); } else { pad.stop(); }
   },
+  system(msg) { power.onResult(msg); },
   rtt(ms, engineUp) {
     rtts.push(ms);
     if (rtts.length > 60) rtts.shift();
@@ -62,6 +64,8 @@ const keys = new KeyPanel(link, {
   grid: $('keygrid'), more: $('morekeys'), moreToggle: $('more-toggle'),
   media: $('media'), mediaToggle: $('media-toggle'),
 });
+
+const power = new SysPanel(link, { panel: $('power'), toggle: $('power-toggle'), note: $('power-note') });
 
 // --- pairing form -----------------------------------------------------------------
 $('pair-form').addEventListener('submit', (e) => {
@@ -112,10 +116,10 @@ setInterval(() => {
 
 // --- phone lifecycle ----------------------------------------------------------------
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pad.cancel(); keys.reset(); } else link.resume();
+  if (document.hidden) { pad.cancel(); keys.reset(); power.cancel(); } else link.resume();
 });
 window.addEventListener('blur', () => pad.cancel());
-window.addEventListener('pagehide', () => pad.cancel());
+window.addEventListener('pagehide', () => { pad.cancel(); power.cancel(); });
 
 // Keep the screen awake while connected. Chrome only offers this on HTTPS, so on plain
 // http it is simply unavailable and the phone may sleep (see docs).

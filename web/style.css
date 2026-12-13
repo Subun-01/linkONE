@@ -93,3 +93,12 @@ button.mod.locked { background: var(--accent); color: #05121f; border-color: var
 button.link { background: none; border: 0; color: var(--muted); font-weight: 400; font-size: 13px; padding: 2px; align-self: flex-start; }
 .chip { padding: 8px 14px; font-size: 14px; }
 .chip.on { border-color: var(--accent); color: var(--accent); }
+
+/* Power panel: hold buttons fill left to right while held (--p is 0..1). */
+#power { display: flex; flex-direction: column; gap: 8px; }
+#power[hidden] { display: none; }
+.syskeys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.syskeys button { position: relative; overflow: hidden; height: 52px; touch-action: none; padding: 0; }
+.syskeys button .fill { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--p, 0)); background: var(--accent); opacity: .55; }
+.syskeys button .lbl { position: relative; }
+.syskeys button.hold { border-color: #a33; }

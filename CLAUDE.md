@@ -11,7 +11,7 @@ phone (Chrome PWA, vanilla JS) --WebSocket :8765--> server (Python asyncio, POLI
 ```
 
 - `engine/` C++ daemon `linkone-engined`: the only process that opens `/dev/uinput`. Single-threaded `poll()`, `SO_PEERCRED` same-uid check, bitset of held keys, `release_all()` on ANY client disconnect. `--dry-run` prints `EV type= code= value=` instead of touching the kernel. Wire structs in `engine/protocol.h` (static_assert'ed sizes).
-- `server/linkONE/` Python package: `ws_server.py` (WebSocket handler, rate limit, held-input tracking, session registry), `protocol.py` (validate/clamp/re-encode binary frames), `keymap.py` (US-QWERTY, server owns the layout), `auth.py` (PIN pairing, hashed tokens, lockout, revoke), `engine_client.py` (non-blocking SEQPACKET client, droppable moves vs queued key/button messages), `static.py` (serves `web/` with strict CSP), `tls.py` (local name-constrained CA + server cert via the openssl CLI; `linkone cert`), `control.py` + `cli.py` (local management channel and `linkone` command), `paths.py`, `net.py`, `mdns.py`.
+- `server/linkONE/` Python package: `ws_server.py` (WebSocket handler, rate limit, held-input tracking, session registry), `protocol.py` (validate/clamp/re-encode binary frames), `keymap.py` (US-QWERTY, server owns the layout), `auth.py` (PIN pairing, hashed tokens, lockout, revoke), `engine_client.py` (non-blocking SEQPACKET client, droppable moves vs queued key/button messages), `static.py` (serves `web/` with strict CSP), `system_actions.py` (lock/suspend/poweroff: fixed commands, server-timed 2.5 s hold, cooldown), `tls.py` (local name-constrained CA + server cert via the openssl CLI; `linkone cert`), `control.py` + `cli.py` (local management channel and `linkone` command), `paths.py`, `net.py`, `mdns.py`.
 - `web/` phone app, no build step. Pure logic (`gestures.js`, `keyboard.js`) is Node-testable; DOM glue (`trackpad.js`, `keypanel.js`, `ws.js`, `app.js`) is covered by headless-Chrome tests.
 - `system/` udev rule (uaccess), module config, systemd USER units, root-needing `install-system.sh`. `install.sh` / `uninstall.sh` are non-root.
 - `docs/protocol.md` is the wire-protocol source of truth; `docs/threat-model.md` is the security model. Keep both in step with code.
@@ -33,8 +33,8 @@ Runtime paths: `$XDG_RUNTIME_DIR/linkone/{engine.sock,control.sock}` (dir 0700, 
 make -C engine                                   # build engine
 engine/engined --dry-run --socket /tmp/dry.sock  # ALWAYS pass --socket: default path would delete the real engine's socket
 python3 -m venv .venv && .venv/bin/pip install -e 'server[dev]'
-.venv/bin/python -m pytest server                # ~113 tests (auth, protocol, keymap vs kernel header, control socket, CLI, ...)
-(cd web && node --test tests/*.test.mjs)         # 41 tests; Node 22 needs the explicit glob
+.venv/bin/python -m pytest server                # ~145 tests (auth, protocol, keymap vs kernel header, control socket, CLI, ...)
+(cd web && node --test tests/*.test.mjs)         # 47 tests; Node 22 needs the explicit glob
 ./install.sh   /  ./uninstall.sh [--purge]       # user-level install; LINKONE_SKIP_SYSTEMD=1 for sandbox/fake-HOME tests
 linkone status | pair | devices | revoke <id> | qr | doctor
 ```
@@ -54,7 +54,7 @@ Known limits: HTTPS is implemented (Unit 7, real-phone CA install unverified); U
 ## Roadmap (suggested order)
 
 1. (done in code) HTTPS with a local name-constrained CA, not mkcert.
-2. D-Bus media, volume, lock, power. 3. Whitelisted macro deck. 4. Live system monitor from /proc and /sys. 5. Local voice commands (Whisper.cpp + small local model, confirmation before acting).
+2. (Unit 8, code done) media/volume keys via the key path, lock/suspend/poweroff via fixed loginctl/systemctl commands with a hold; real-phone and real-PC verification pending. 3. Whitelisted macro deck. 4. Live system monitor from /proc and /sys. 5. Local voice commands (Whisper.cpp + small local model, confirmation before acting).
 6. Idea under discussion: screen mirror with touch-screen mode (button swaps the trackpad for the live desktop; taps map to absolute coordinates). Needs: an absolute-pointer virtual device and protocol message in the engine, a binary video channel plus UI toggle, capture through the GNOME screen-share portal (permission prompt on the PC). Do HTTPS first; a screen stream is sensitive. Build capture as a separate on-demand component.
 
 ## How I want you to work

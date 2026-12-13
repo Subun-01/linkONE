@@ -58,6 +58,25 @@ Text frames, JSON:
 | `{"t":"release_all"}` | nothing |
 | `{"t":"key","name":"c","mods":["ctrl"]}` | nothing (a key tap, see below) |
 | `{"t":"text","s":"Hello, wörld!"}` | nothing (types the text, see below) |
+| `{"t":"system_arm","action":"suspend"}` | nothing (starts the hold clock, see below) |
+| `{"t":"system_cancel"}` | nothing (clears every arm of this connection) |
+| `{"t":"system","action":"lock"}` | `{"t":"system_result","action":"lock","ok":true}` or `...,"ok":false,"error":"..."}` |
+
+### System messages (lock, suspend, power off)
+
+`action` is one of `lock`, `suspend`, `poweroff`. Anything else, a non-string, or `system_arm`
+for `lock` is a protocol error (connection closed with `bad_message`). The phone never supplies
+any part of a command: the server maps the action to a fixed command line (`loginctl lock-session`,
+`systemctl suspend`, `systemctl poweroff`) and runs it without a shell.
+
+- `lock` runs immediately.
+- `suspend` and `poweroff` are accepted only after a hold: the phone sends `system_arm` when the
+  finger goes down and `system` after 3 s. The server measures the time between the two itself
+  and requires 2.5 s to 15 s. An arm belongs to one connection, is single-use, and is consumed
+  by any attempt, accepted or not. `system_cancel` (finger lifted, page hidden) clears it.
+- Refusals are non-fatal replies with `error`: `not_armed`, `too_soon`, `expired`, `cooldown`
+  (2 s after lock, 10 s after suspend or poweroff, server-wide), `failed` (the command exited non-zero).
+- Each accepted action is logged with the paired device's name.
 
 ### Keyboard messages
 
