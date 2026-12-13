@@ -1,6 +1,6 @@
 # linkONE: project context for Claude Code
 
-linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.6.0. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
+linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.7.0. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
 
 ## Architecture (read this before changing anything)
 
@@ -61,7 +61,7 @@ Known limits: HTTPS is implemented (Unit 7, real-phone CA install unverified); U
 
 - I am learning: explain the mechanism behind each decision. Work unit by unit: discuss design first, wait for my go-ahead, build in small tested steps, end with experiments I can run myself.
 - Ask only when the decision is mine; otherwise decide and say so. Never claim it works unless you ran it; list what is unverified.
-- Remind me when to commit, push and tag (next: tag `v0.6.0` after the real-device checks pass).
+- Remind me when to commit, push and tag (v0.7.0 tagged locally, not pushed; Unit 6 device checks still tracked above).
 - Keep dependencies few and licences clean; I may publish this as open source (licence not chosen yet; check my internship IP terms first).
 
 ## Related work in other places (context only)
