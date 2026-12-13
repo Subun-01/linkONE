@@ -12,19 +12,44 @@ export class MirrorPanel {
     this.on = false;
     this.locked = false;
     this.ctx = els.canvas.getContext('2d');
-    this.ts = new TouchScreen();
+    this.style = this._loadStyle();
+    this.ts = new TouchScreen(this.style);
+    this.ticker = 0;
     this.decoding = false;
     this.pending = null;
     this.frames = 0;
     this.bytes = 0;
     els.toggle.addEventListener('click', () => this.set(!this.on));
     els.close.addEventListener('click', () => this.set(false));
+    els.mode.addEventListener('click', () => this.setStyle(this.style === 'screen' ? 'pad' : 'screen'));
+    this._paintStyle();
     els.lock.addEventListener('click', () => this.setLocked(!this.locked));
     els.large.addEventListener('click', () => this.setLarge(!els.wrap.classList.contains('large')));
     els.full.addEventListener('click', () => this.toggleFullscreen());
     document.addEventListener('fullscreenchange', () => this._fullscreenChanged());
     this._bindTouch();
     setInterval(() => this._rate(), 1000);
+  }
+
+  // Touch style: 'screen' = like a phone (tap clicks, swipe scrolls), 'pad' = like a touchpad
+  // (finger points, double tap clicks). Remembered on the phone.
+  _loadStyle() {
+    try { return localStorage.getItem('linkone.mirrorStyle') === 'pad' ? 'pad' : 'screen'; } catch { return 'screen'; }
+  }
+
+  setStyle(style) {
+    this._send(this.ts.cancel());                     // never switch mid-drag with a button held
+    this.style = style;
+    this.ts = new TouchScreen(style);
+    try { localStorage.setItem('linkone.mirrorStyle', style); } catch { /* storage blocked: not remembered */ }
+    this._paintStyle();
+  }
+
+  _paintStyle() {
+    this.els.mode.textContent = this.style === 'screen' ? 'Touch: screen' : 'Touch: pad';
+    this.els.mode.title = this.style === 'screen'
+      ? 'Like a phone: tap clicks, swipe scrolls, long press right-clicks. Tap to switch to touchpad style.'
+      : 'Like a touchpad: finger points, double tap clicks. Tap to switch to phone style.';
   }
 
   // Touch lock: the picture keeps updating but fingers are ignored, so a resting palm or a
@@ -131,6 +156,7 @@ export class MirrorPanel {
       if (this.locked) return;                        // touch lock: swallow the touch, do nothing
       const now = performance.now();
       for (const t of e.changedTouches) this._send(this.ts[kind](point(t), now));
+      if (e.touches.length > 0) this._startTicker(); else this._stopTicker();
     };
     c.addEventListener('touchstart', handle('down'), { passive: false });
     c.addEventListener('touchmove', handle('move'), { passive: false });
@@ -138,13 +164,26 @@ export class MirrorPanel {
     c.addEventListener('touchcancel', (e) => { e.preventDefault(); this._send(this.ts.cancel()); }, { passive: false });
   }
 
-  cancel() { this._send(this.ts.cancel()); }
+  // Long-press detection needs time to pass while the finger is perfectly still: no event fires
+  // then, so poll while any finger is down (screen style) and buzz once when the press registers.
+  _startTicker() {
+    if (this.ticker || this.style !== 'screen') return;
+    this.ticker = setInterval(() => this._send(this.ts.tick(performance.now())), 50);
+  }
+
+  _stopTicker() {
+    clearInterval(this.ticker);
+    this.ticker = 0;
+  }
+
+  cancel() { this._stopTicker(); this._send(this.ts.cancel()); }
 
   _send(actions) {
     for (const a of actions) {
-      if (a.abs) this.link.sendAbs(a.abs[0], a.abs[1], this.ts.mode !== 'drag');   // clicks never drop their position
+      if (a.abs) this.link.sendAbs(a.abs[0], a.abs[1], this.ts.mode !== 'drag' && this.ts.mode !== 'swipe');   // clicks never drop their position
       else if (a.button !== undefined) this.link.sendButton(a.button, a.down);
       else if (a.scroll) this.link.sendScroll(a.scroll[0], a.scroll[1]);
+      else if (a.haptic && navigator.vibrate) navigator.vibrate(40);   // long press registered
     }
   }
 }

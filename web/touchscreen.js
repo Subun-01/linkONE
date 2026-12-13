@@ -1,7 +1,14 @@
 // Pure logic for touch-screen mode (screen mirror): touches on the live picture become pointer
-// actions. No DOM, no network: tested with plain Node.
+// actions. No DOM, no network: tested with plain Node. Two styles, chosen with the Mode button:
 //
-// It behaves like a TOUCHPAD that happens to be absolute, so resting a finger never clicks:
+// 'screen' (default) behaves like a phone or a touch laptop:
+//   tap                     left click at that spot
+//   one-finger swipe        scroll (the content follows the finger)
+//   long press              right click   (held 500 ms without moving, then lifted)
+//   long press, then drag   left button held while the finger moves (select / drag)
+//   two-finger drag         scroll too;  two-finger tap = right click
+//
+// 'pad' behaves like a TOUCHPAD that happens to be absolute, so resting a finger never clicks:
 //   one finger touch/move   the pointer follows the finger (no click)
 //   double tap              left click at that spot
 //   double tap, hold, drag  left button held down while the finger moves (drag / select)
@@ -13,7 +20,8 @@
 // Output actions: {abs: [X, Y]} (0..65535), {button: 0|1, down: bool}, {scroll: [v, h]}.
 
 export const ABS_MAX = 65535;
-export const TAP_MS = 250;            // a touch shorter than this (and not moved) is a "tap"
+export const TAP_MS = 250;            // a touch shorter than this (and not moved) is a "tap" (pad style)
+export const LONG_MS = 500;           // screen style: held this long without moving = long press
 export const DOUBLE_MS = 350;         // max gap between the two taps of a double tap
 export const SLOP_PX = 10;            // finger jitter allowed before a touch counts as moving
 export const DOUBLE_SLOP_PX = 40;     // the second tap must land this close to the first
@@ -26,7 +34,8 @@ export function toAbs(fx, fy) {
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export class TouchScreen {
-  constructor() {
+  constructor(style = 'screen') {
+    this.style = style;
     this.lastTap = null;              // {x, y, t} of the previous tap, for double-tap detection
     this.pos = [0.5, 0.5];            // last pointer position (fractions), for right-click
     this.mode = 'idle';
@@ -47,17 +56,33 @@ export class TouchScreen {
     return { abs: toAbs(p.fx, p.fy) };
   }
 
+  // Screen style only: called repeatedly while a finger is down. Returns [{haptic: true}] once,
+  // the moment a still finger has been held long enough to count as a long press.
+  tick(t) {
+    if (this.style === 'screen' && this.mode === 'press' && t - this.start.t >= LONG_MS) {
+      this.mode = 'held';
+      return [{ haptic: true }];
+    }
+    return [];
+  }
+
   down(p, t) {
     this.pts.set(p.id, p);
     const out = [];
-    if (this.pts.size === 1) {
+    if (this.pts.size === 1 && this.style === 'screen') {
+      this.start = { ...p, t, moved: false };
+      this.mode = 'press';                                         // undecided: click, long press or swipe
+      this.pos = [p.fx, p.fy];                                     // a two-finger tap right-clicks HERE
+      this.last = p;
+      this.acc = [0, 0];
+    } else if (this.pts.size === 1) {
       const isDouble = this.lastTap && t - this.lastTap.t <= DOUBLE_MS && dist(this.lastTap, p) <= DOUBLE_SLOP_PX;
       this.start = { ...p, t, moved: false };
       this.mode = isDouble ? 'second' : 'point';
       out.push(this._at(p));
     } else if (this.pts.size === 2) {
       if (this.mode === 'drag') out.push({ button: 0, down: false });
-      this.mode = 'scroll';
+      this.mode = 'scroll';   // (a pending tap/long press is simply abandoned: nothing was sent yet)
       this.lastTap = null;
       this.acc = [0, 0];
       this.last = this._centroid();
@@ -66,10 +91,23 @@ export class TouchScreen {
     return out;
   }
 
-  move(p) {
+  move(p, t = this.start ? this.start.t : 0) {
     if (!this.pts.has(p.id)) return [];
     this.pts.set(p.id, p);
     switch (this.mode) {
+      case 'press':
+      case 'held': {
+        if (dist(this.start, p) <= SLOP_PX) return [];
+        if (this.mode === 'held' || t - this.start.t >= LONG_MS) {  // long press, then move = drag
+          this.mode = 'drag';
+          return [this._at(this.start), { button: 0, down: true }, this._at(p)];
+        }
+        this.mode = 'swipe';                                        // quick move = scroll
+        this.last = this.start;
+        return this._swipe(p);
+      }
+      case 'swipe':
+        return this._swipe(p);
       case 'point':
         if (dist(this.start, p) > SLOP_PX) this.start.moved = true;
         return [this._at(p)];
@@ -93,6 +131,14 @@ export class TouchScreen {
     this.pts.delete(p.id);
     const out = [];
     switch (this.mode) {
+      case 'press':                                                 // screen style: a tap clicks
+        out.push(this._at(this.start), { button: 0, down: true }, { button: 0, down: false });
+        break;
+      case 'held':                                                  // long press: right click
+        out.push(this._at(this.start), { button: 1, down: true }, { button: 1, down: false });
+        break;
+      case 'swipe':
+        break;
       case 'point':
         this.lastTap = !this.start.moved && t - this.start.t <= TAP_MS ? { x: this.start.x, y: this.start.y, t } : null;
         break;
@@ -131,6 +177,19 @@ export class TouchScreen {
     let x = 0, y = 0;
     for (const q of this.pts.values()) { x += q.x; y += q.y; }
     return [x / this.pts.size, y / this.pts.size];
+  }
+
+  // One finger swipe: same natural scrolling as two fingers, measured from the finger itself.
+  _swipe(p) {
+    this.acc[0] += p.y - this.last.y;
+    this.acc[1] += p.x - this.last.x;
+    this.last = p;
+    const v = Math.trunc(this.acc[0] / SCROLL_STEP_PX);
+    const h = Math.trunc(this.acc[1] / SCROLL_STEP_PX);
+    if (!v && !h) return [];
+    this.acc[0] -= v * SCROLL_STEP_PX;
+    this.acc[1] -= h * SCROLL_STEP_PX;
+    return [{ scroll: [v || 0, h ? -h : 0] }];
   }
 
   // Natural scrolling, like any phone: fingers up = content up = wheel down.

@@ -82,16 +82,20 @@ Tap the status bar to show latency numbers.
 
 ## Screen mirror (touch-screen mode)
 
-Tap **Mirror**: the trackpad becomes a live picture of your PC screen. It behaves like a
-touchpad, so touching never clicks by accident:
+Tap **Mirror**: the trackpad becomes a live picture of your PC screen, and you touch it like
+a phone or a touch laptop:
 
 | Gesture | Does |
 |---|---|
-| one finger (touch or slide) | the pointer follows your finger |
-| double tap | left click |
-| double tap, hold, then drag | drag or select with the button held |
-| two-finger tap | right click |
-| two fingers drag | scroll |
+| tap | left click right there |
+| swipe with one finger | scroll (the content follows your finger) |
+| long press (half a second), then lift | right click (the phone buzzes when it registers) |
+| long press, then drag | drag or select with the button held |
+| two-finger tap / two-finger drag | right click / scroll |
+
+Prefer a touchpad feel? The **Touch: screen / Touch: pad** button switches style (remembered).
+In *pad* style one finger only moves the pointer, a double tap clicks, double tap and drag
+drags, a two-finger tap right-clicks, and resting a finger never clicks.
 
 Buttons under the picture: **Lock touch** (fingers are ignored, handy when the phone is resting
 in your hand), **Large**, **Full screen** (also turns the phone to landscape if the browser

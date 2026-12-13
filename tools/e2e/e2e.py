@@ -390,13 +390,54 @@ async def mirror_checks(c, st, tap, hold) -> None:
     x, y, w, h = await c.center("#screen")
     tx, ty = x - w / 4, y + h / 4                               # 25 % across, 75 % down
 
+    # --- screen style (default): like a phone ---------------------------------------------------
+    check(await c.js("document.getElementById('touch-mode').textContent") == "Touch: screen",
+          "the default touch style is the phone-like one")
+    mark = len(st.ev_lines())
+    await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.05); await touch("touchEnd", [])
+    await wait_for(lambda: left_clicks(mark))
+    xs, ys = abs_events(st.ev_lines()[mark:])
+    check(len(left_clicks(mark)) == 1 and xs and abs(xs[0] - 16384) < 400 and abs(ys[0] - 49151) < 400,
+          f"screen style: one tap left-clicks right there (got {xs[:1]}, {ys[:1]})")
+
+    mark = len(st.ev_lines())
+    await touch("touchStart", [(tx, ty + 30)])                  # (30 px below the 75% mark: still inside the picture)
+    for i in range(1, 9):
+        await touch("touchMove", [(tx, ty + 30 - i * 15)]); await asyncio.sleep(0.02)
+    await touch("touchEnd", [])
+    await asyncio.sleep(0.4)
+    wheel = [int(e.split("value=")[1]) for e in st.ev_lines()[mark:] if "type=2 code=8 " in e]
+    check(wheel and sum(wheel) < 0 and not left_clicks(mark),
+          f"screen style: swiping up scrolls (wheel {sum(wheel)}) without clicking")
+
+    mark = len(st.ev_lines())
+    await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.8); await touch("touchEnd", [])
+    check(await wait_for(lambda: any("code=273 value=1" in e for e in st.ev_lines()[mark:])) and not left_clicks(mark),
+          "screen style: a long press right-clicks")
+
+    mark = len(st.ev_lines())
+    await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.7)
+    for i in range(1, 8):
+        await touch("touchMove", [(tx + i * 12, ty - i * 6)]); await asyncio.sleep(0.02)
+    await touch("touchEnd", [])
+    await wait_for(lambda: "EV type=1 code=272 value=0" in st.ev_lines()[mark:])
+    seq = [e for e in st.ev_lines()[mark:] if "code=272" in e]
+    xs, _ = abs_events(st.ev_lines()[mark:])
+    check(seq == ["EV type=1 code=272 value=1", "EV type=1 code=272 value=0"] and len(xs) >= 3 and xs[-1] > xs[1],
+          "screen style: long press then drag selects/drags with the button held")
+
+    # --- switch to touchpad style and check that one too -----------------------------------------
+    await tap("#touch-mode")
+    check(await c.js("document.getElementById('touch-mode').textContent") == "Touch: pad", "the Touch button switches to touchpad style")
+    await asyncio.sleep(0.5)
+
     # 1. one tap only POINTS: the pointer goes there, nothing is clicked
     mark = len(st.ev_lines())
     await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.05); await touch("touchEnd", [])
     await asyncio.sleep(0.5)
     xs, ys = abs_events(st.ev_lines()[mark:])
     check(xs and abs(xs[0] - 16384) < 400 and abs(ys[0] - 49151) < 400 and not left_clicks(mark),
-          f"a single tap moves the pointer to 25%/75% but does NOT click (got {xs[:1]}, {ys[:1]})")
+          f"pad style: a single tap moves the pointer to 25%/75% but does NOT click (got {xs[:1]}, {ys[:1]})")
 
     # 2. resting a finger, then sliding it, never clicks
     mark = len(st.ev_lines())
@@ -407,7 +448,7 @@ async def mirror_checks(c, st, tap, hold) -> None:
     await asyncio.sleep(0.4)
     xs, _ = abs_events(st.ev_lines()[mark:])
     check(len(xs) >= 3 and xs[-1] > xs[0] and not left_clicks(mark),
-          "resting and sliding one finger moves the pointer like a touchpad, with no click")
+          "pad style: resting and sliding one finger moves the pointer, no click")
 
     # 3. double tap clicks
     await asyncio.sleep(0.6)                                    # forget the previous taps
@@ -415,7 +456,7 @@ async def mirror_checks(c, st, tap, hold) -> None:
     for _ in range(2):
         await touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.04); await touch("touchEnd", [])
         await asyncio.sleep(0.1)
-    check(await wait_for(lambda: len(left_clicks(mark)) == 1), "a double tap left-clicks (once)")
+    check(await wait_for(lambda: len(left_clicks(mark)) == 1), "pad style: a double tap left-clicks (once)")
 
     # 4. double tap, hold, drag = button held while moving
     await asyncio.sleep(0.6)
@@ -430,14 +471,14 @@ async def mirror_checks(c, st, tap, hold) -> None:
     seq = [e for e in st.ev_lines()[mark:] if "code=272" in e]
     xs, _ = abs_events(st.ev_lines()[mark:])
     check(seq == ["EV type=1 code=272 value=1", "EV type=1 code=272 value=0"] and len(xs) >= 3 and xs[-1] > xs[1],
-          "double tap + hold + drag presses, follows the finger, and releases")
+          "pad style: double tap + hold + drag presses, follows the finger, and releases")
 
     # 5. two-finger tap = right click
     await asyncio.sleep(0.6)
     mark = len(st.ev_lines())
     await touch("touchStart", [(tx, ty), (tx + 60, ty)]); await asyncio.sleep(0.05); await touch("touchEnd", [])
     check(await wait_for(lambda: any("code=273 value=1" in e for e in st.ev_lines()[mark:])),
-          "a two-finger tap right-clicks")
+          "pad style: a two-finger tap right-clicks")
 
     # 6. touch lock: fingers are ignored, then unlock works again
     await tap("#touch-lock")
