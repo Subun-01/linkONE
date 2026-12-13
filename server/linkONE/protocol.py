@@ -8,7 +8,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass
 
-MOVE, BUTTON, SCROLL, KEY, RELEASE_ALL = 1, 2, 3, 4, 5
+MOVE, BUTTON, SCROLL, KEY, RELEASE_ALL, ABS = 1, 2, 3, 4, 5, 6
 
 MAX_DELTA = 1000
 MAX_SCROLL = 20
@@ -19,6 +19,7 @@ _MOVE = struct.Struct("<Bhh")
 _BUTTON = struct.Struct("<BBB")
 _SCROLL = struct.Struct("<Bhh")
 _KEY = struct.Struct("<BHB")
+_ABS = struct.Struct("<BHH")   # x, y in 0..65535 = fractions of the whole desktop (touch-screen mode)
 
 
 class ProtocolError(ValueError):
@@ -79,6 +80,11 @@ def parse_input_frame(frame: bytes) -> Command:
             if not 1 <= code <= MAX_KEYCODE or down > 1:
                 raise ProtocolError("bad KEY value")
             return Command(encode_key(code, bool(down)), False, ("k", code), bool(down))
+        if kind == ABS:
+            if len(frame) != _ABS.size:
+                raise ProtocolError("bad ABS length")
+            _, x, y = _ABS.unpack(frame)   # every uint16 is a valid position: nothing to clamp
+            return Command(_ABS.pack(ABS, x, y), True)   # droppable like MOVE: the newest wins
         if kind == RELEASE_ALL:
             if len(frame) != 1:
                 raise ProtocolError("bad RELEASE_ALL length")

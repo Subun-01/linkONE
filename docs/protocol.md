@@ -19,6 +19,7 @@ One `send()` is one message; byte 0 is the type; multi-byte fields are little-en
 | SCROLL | 0x03 | `<Bhh` vertical, horizontal | 5 |
 | KEY | 0x04 | `<BHB` Linux keycode, down (0/1) | 4 |
 | RELEASE_ALL | 0x05 | `<B` | 1 |
+| ABS | 0x06 | `<BHH` x, y as fractions of the whole desktop, 0..65535 | 5 |
 
 The engine drops the connection on any malformed message and releases every held
 key when a client disconnects.
@@ -139,9 +140,15 @@ Invalid `key` or `text` messages are a protocol violation (close code 4002).
 
 ### Input (hot path)
 
-Binary frames with exactly the layouts of table B (types 0x01 to 0x05). The server
+Binary frames with exactly the layouts of table B (types 0x01 to 0x06). The server
 validates, clamps (`|dx|,|dy| <= 1000`, `|scroll| <= 20`, keycodes 1 to 255) and
 forwards. The phone never talks to the engine directly.
+
+`ABS` (touch-screen mode) puts the cursor at an absolute point: `x = 0` is the left edge of the
+desktop and `65535` the right edge (same for `y`, top to bottom), so neither side needs to know
+the PC's resolution. The engine moves a second virtual device, an absolute pointer like a VM's
+"USB tablet"; clicks still use `BUTTON`. Like `MOVE`, it may be dropped under load (the newest
+position wins).
 
 ### Errors and close codes
 

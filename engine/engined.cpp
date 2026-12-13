@@ -1,4 +1,5 @@
-// engined: the mechanism layer. Owns a virtual mouse+keyboard (/dev/uinput) and
+// engined: the mechanism layer. Owns a virtual mouse+keyboard and a virtual absolute
+// pointer (both /dev/uinput), and
 // executes commands received on a Unix domain socket. No network code, no policy.
 //
 // Build: make        Run: ./engined [--dry-run] [--socket PATH]
@@ -71,7 +72,47 @@ public:
             return false;
         }
         created_ = true;
-        usleep(500'000);  // let the compositor notice the new device
+        if (!open_abs()) return false;
+        usleep(500'000);  // let the compositor notice the new devices
+        return true;
+    }
+
+    // Second device: an absolute pointer, like a drawing tablet or a VM's "USB tablet".
+    // One uinput fd creates exactly one device, so it needs its own fd. It declares ABS_X/ABS_Y
+    // plus BTN_LEFT only so udev/libinput classify it as a pointer (ID_INPUT_MOUSE with absolute
+    // axes); clicks still go through the main device. The compositor has a single cursor, so a
+    // click after an absolute move lands at the new position.
+    bool open_abs() {
+        abs_fd_ = ::open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+        if (abs_fd_ < 0) {
+            std::fprintf(stderr, "open /dev/uinput (abs): %s\n", std::strerror(errno));
+            return false;
+        }
+        if (ioctl(abs_fd_, UI_SET_EVBIT, EV_KEY) < 0 || ioctl(abs_fd_, UI_SET_KEYBIT, BTN_LEFT) < 0 ||
+            ioctl(abs_fd_, UI_SET_EVBIT, EV_ABS) < 0) {
+            std::fprintf(stderr, "abs device bits: %s\n", std::strerror(errno));
+            return false;
+        }
+        for (int axis : {ABS_X, ABS_Y}) {
+            uinput_abs_setup a{};
+            a.code = static_cast<std::uint16_t>(axis);
+            a.absinfo.minimum = 0;
+            a.absinfo.maximum = proto::kAbsMax;
+            if (ioctl(abs_fd_, UI_ABS_SETUP, &a) < 0) {
+                std::fprintf(stderr, "UI_ABS_SETUP: %s\n", std::strerror(errno));
+                return false;
+            }
+        }
+        uinput_setup setup{};
+        setup.id.bustype = BUS_VIRTUAL;
+        setup.id.vendor = 0x1234;
+        setup.id.product = 0x0003;
+        std::strncpy(setup.name, "linkONE virtual touch pointer", UINPUT_MAX_NAME_SIZE - 1);
+        if (ioctl(abs_fd_, UI_DEV_SETUP, &setup) < 0 || ioctl(abs_fd_, UI_DEV_CREATE) < 0) {
+            std::fprintf(stderr, "abs device creation: %s\n", std::strerror(errno));
+            return false;
+        }
+        abs_created_ = true;
         return true;
     }
 
@@ -79,14 +120,23 @@ public:
         release_all();
         if (created_) ioctl(fd_, UI_DEV_DESTROY);
         if (fd_ >= 0) ::close(fd_);
-        fd_ = -1;
-        created_ = false;
+        if (abs_created_) ioctl(abs_fd_, UI_DEV_DESTROY);
+        if (abs_fd_ >= 0) ::close(abs_fd_);
+        fd_ = abs_fd_ = -1;
+        created_ = abs_created_ = false;
     }
 
     void move(int dx, int dy) {
         if (dx != 0) emit(EV_REL, REL_X, dx);
         if (dy != 0) emit(EV_REL, REL_Y, dy);
         sync();
+    }
+
+    // Hot path like move(): no logging. Values are already in 0..kAbsMax by type.
+    void abs_move(std::uint16_t x, std::uint16_t y) {
+        emit(EV_ABS, ABS_X, x, true);
+        emit(EV_ABS, ABS_Y, y, true);
+        emit(EV_SYN, SYN_REPORT, 0, true);
     }
 
     void scroll(int vertical, int horizontal) {
@@ -126,9 +176,10 @@ private:
 
     void sync() { emit(EV_SYN, SYN_REPORT, 0); }
 
-    void emit(std::uint16_t type, std::uint16_t code, std::int32_t value) {
+    void emit(std::uint16_t type, std::uint16_t code, std::int32_t value, bool to_abs = false) {
+        int fd = to_abs ? abs_fd_ : fd_;
         if (dry_) {  // test mode only: never enabled during real use
-            std::printf("EV type=%u code=%u value=%d\n", type, code, value);
+            std::printf("EV type=%u code=%u value=%d%s\n", type, code, value, to_abs ? " dev=abs" : "");
             std::fflush(stdout);
             return;
         }
@@ -136,7 +187,7 @@ private:
         ev.type = type;
         ev.code = code;
         ev.value = value;
-        if (write(fd_, &ev, sizeof ev) != static_cast<ssize_t>(sizeof ev) && !write_err_logged_) {
+        if (write(fd, &ev, sizeof ev) != static_cast<ssize_t>(sizeof ev) && !write_err_logged_) {
             std::fprintf(stderr, "uinput write failed: %s (further errors suppressed)\n",
                          std::strerror(errno));
             write_err_logged_ = true;
@@ -144,8 +195,10 @@ private:
     }
 
     int fd_ = -1;
+    int abs_fd_ = -1;
     bool dry_ = false;
     bool created_ = false;
+    bool abs_created_ = false;
     bool write_err_logged_ = false;
     std::bitset<KEY_CNT> down_;
 };
@@ -188,6 +241,13 @@ bool dispatch(VirtualDevice& dev, const std::uint8_t* buf, std::size_t n) {
             if (n != sizeof m) return false;
             std::memcpy(&m, buf, sizeof m);
             dev.key(m.code, m.down != 0);
+            return true;
+        }
+        case proto::kAbs: {
+            proto::Abs m;
+            if (n != sizeof m) return false;
+            std::memcpy(&m, buf, sizeof m);
+            dev.abs_move(m.x, m.y);
             return true;
         }
         case proto::kReleaseAll:
