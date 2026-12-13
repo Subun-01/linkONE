@@ -29,6 +29,13 @@ NAMED: dict[str, int] = {
     **{f"f{i}": code for i, code in enumerate((59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 87, 88), start=1)},
 }
 
+# Consumer/media keys. GNOME listens for these keycodes system-wide, so the same uinput path
+# that types letters also drives play/pause and volume. They take no modifiers.
+MEDIA: dict[str, int] = {
+    "mute": 113, "volumedown": 114, "volumeup": 115,
+    "next": 163, "playpause": 164, "previous": 165,
+}
+
 # Printable characters. Each physical key has an unshifted and a shifted character.
 _UNSHIFTED: dict[str, int] = {
     **dict(zip("1234567890-=", range(2, 14))),
@@ -93,6 +100,11 @@ def resolve_key(name: object, mods: object = None) -> list[int]:
     else:
         code = NAMED.get(name.lower())
         if code is None:
+            code = MEDIA.get(name.lower())
+            if code is not None:
+                if mods:
+                    raise ProtocolError("media keys take no modifiers")
+                return [code]
             raise ProtocolError("unknown key")
     return [MODS[m] for m in _MOD_ORDER if m in wanted] + [code]
 

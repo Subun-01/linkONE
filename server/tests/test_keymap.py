@@ -50,6 +50,29 @@ def test_shifted_characters_share_the_key_with_their_base_character():
 
 
 @needs_header
+def test_media_keys_match_kernel_header():
+    codes = kernel_codes()
+    expected = {"mute": "KEY_MUTE", "volumedown": "KEY_VOLUMEDOWN", "volumeup": "KEY_VOLUMEUP",
+                "next": "KEY_NEXTSONG", "playpause": "KEY_PLAYPAUSE", "previous": "KEY_PREVIOUSSONG"}
+    assert set(expected) == set(k.MEDIA)
+    for name, kernel in expected.items():
+        assert codes[kernel] == k.MEDIA[name], name
+        assert k.resolve_key(name) == [k.MEDIA[name]]
+        assert k.resolve_key(name.upper()) == [k.MEDIA[name]]   # case-insensitive like the others
+
+
+@pytest.mark.parametrize("mods", [["ctrl"], ["shift", "alt"]])
+def test_media_keys_reject_modifiers(mods):
+    with pytest.raises(ProtocolError):
+        k.resolve_key("playpause", mods)
+
+
+def test_media_codes_fit_the_engine_range():
+    assert all(1 <= c <= 255 for c in k.MEDIA.values())      # engine enables keycodes 1..255
+    assert not set(k.MEDIA.values()) & set(k.NAMED.values())
+
+
+@needs_header
 def test_named_keys_and_modifiers_match_kernel_header():
     codes = kernel_codes()
     expected = {

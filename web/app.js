@@ -60,6 +60,7 @@ const pad = new Trackpad($('pad'), link);
 const keys = new KeyPanel(link, {
   panel: $('keys'), toggle: $('keys-toggle'), box: $('typebox'), live: $('live'), send: $('send-text'),
   grid: $('keygrid'), more: $('morekeys'), moreToggle: $('more-toggle'),
+  media: $('media'), mediaToggle: $('media-toggle'),
 });
 
 // --- pairing form -----------------------------------------------------------------

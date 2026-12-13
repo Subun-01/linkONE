@@ -1,6 +1,6 @@
 // DOM glue for the keyboard panel: key buttons, sticky modifiers, live typing.
 import {
-  KEY_ROWS, MORE_KEYS, Modifiers, REPEAT_DELAY_MS, REPEAT_INTERVAL_MS, chunkText, diffText, mapKeyEvent,
+  KEY_ROWS, MEDIA_KEYS, MORE_KEYS, Modifiers, REPEAT_DELAY_MS, REPEAT_INTERVAL_MS, chunkText, diffText, mapKeyEvent,
 } from './keyboard.js';
 
 const MAX_LOCAL_CHARS = 200;  // the text box is a mirror; keep it short
@@ -15,6 +15,14 @@ export class KeyPanel {
     this.live = true;
     this._buildKeys(els.grid, KEY_ROWS.flat());
     this._buildKeys(els.more, MORE_KEYS);
+    if (els.media) {
+      this._buildKeys(els.media, MEDIA_KEYS);
+      els.mediaToggle.addEventListener('click', () => {
+        const open = els.media.hidden;
+        els.media.hidden = !open;
+        els.mediaToggle.classList.toggle('on', open);
+      });
+    }
     this._bindTextBox();
     els.toggle.addEventListener('click', () => this.toggle());
     this._bindFocusGuards();
@@ -95,7 +103,7 @@ export class KeyPanel {
       delay = timer = null;
       button.classList.remove('down');
     };
-    const fire = () => this.link.sendKey(k.name, this.mods.consume()), paint = () => this._paintMods();
+    const fire = () => this.link.sendKey(k.name, k.kind === 'media' ? [] : this.mods.consume()), paint = () => this._paintMods();
     button.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       button.setPointerCapture(e.pointerId);
@@ -103,7 +111,7 @@ export class KeyPanel {
       fire();
       paint();
       if (k.repeat) {
-        delay = setTimeout(() => { timer = setInterval(() => this.link.sendKey(k.name, this.mods.active()), REPEAT_INTERVAL_MS); }, REPEAT_DELAY_MS);
+        delay = setTimeout(() => { timer = setInterval(() => this.link.sendKey(k.name, k.kind === 'media' ? [] : this.mods.active()), k.interval || REPEAT_INTERVAL_MS); }, REPEAT_DELAY_MS);
       }
     });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, stop);

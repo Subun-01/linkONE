@@ -71,6 +71,8 @@ releases in reverse order, in one uninterrupted step, so a modifier can never st
   `tab`, `enter`, `space`, `backspace`, `delete`, `insert`, `home`, `end`, `pageup`,
   `pagedown`, `up`, `down`, `left`, `right`, `capslock`, `f1` to `f12`.
 - `mods`: optional list of unique values from `ctrl`, `alt`, `shift`, `super`.
+- Media keys: `playpause`, `next`, `previous`, `mute`, `volumeup`, `volumedown`. These take no
+  modifiers (a non-empty `mods` is a protocol error and closes the connection).
 
 `text` types a string, at most 500 characters per message.
 

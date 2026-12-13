@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Modifiers, allKeyNames, allModNames, chunkText, diffText, mapKeyEvent } from '../keyboard.js';
+import { MEDIA_KEYS, Modifiers, allKeyNames, allModNames, chunkText, diffText, mapKeyEvent } from '../keyboard.js';
 
 // --- Modifiers ---------------------------------------------------------------------------
 test('a tapped modifier applies to exactly one key', () => {
@@ -142,4 +142,12 @@ test('every on-screen key name is unique and lowercase', () => {
 test('modifier buttons are not listed as keys, and all four exist', () => {
   assert.deepEqual(allModNames().sort(), ['alt', 'ctrl', 'shift', 'super']);
   assert.ok(!allKeyNames().includes('ctrl'));
+});
+
+test('media buttons are sendable key names, never modifiers; only volume repeats', () => {
+  const names = MEDIA_KEYS.map((k) => k.name).sort();
+  assert.deepEqual(names, ['mute', 'next', 'playpause', 'previous', 'volumedown', 'volumeup']);
+  for (const n of names) assert.ok(allKeyNames().includes(n));
+  assert.deepEqual(MEDIA_KEYS.filter((k) => k.repeat).map((k) => k.name).sort(), ['volumedown', 'volumeup']);
+  assert.ok(MEDIA_KEYS.every((k) => k.kind === 'media'));
 });

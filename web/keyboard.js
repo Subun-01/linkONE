@@ -101,11 +101,18 @@ export function mapKeyEvent(e, { empty }) {
 // --- on-screen key layout -----------------------------------------------------------------
 const mod = (name, label) => ({ kind: 'mod', name, label });
 const key = (name, label, repeat = false) => ({ kind: 'key', name, label, repeat });
+// Media keys: no modifiers, and volume repeats slower than arrow keys so the level is tunable.
+const media = (name, label, interval = 0) => ({ kind: 'media', name, label, repeat: interval > 0, interval });
 
 export const KEY_ROWS = [
   [mod('ctrl', 'Ctrl'), mod('alt', 'Alt'), mod('shift', 'Shift'), mod('super', 'Super'), key('esc', 'Esc'), key('tab', 'Tab')],
   [key('left', '◀', true), key('up', '▲', true), key('down', '▼', true), key('right', '▶', true), key('home', 'Home'), key('end', 'End')],
   [key('backspace', '⌫', true), key('delete', 'Del', true), key('enter', 'Enter', true), key('pageup', 'PgUp', true), key('pagedown', 'PgDn', true), key('insert', 'Ins')],
+];
+
+export const MEDIA_KEYS = [
+  media('previous', '⏮'), media('playpause', '⏯'), media('next', '⏭'),
+  media('volumedown', 'Vol −', 120), media('mute', 'Mute'), media('volumeup', 'Vol +', 120),
 ];
 
 export const MORE_KEYS = [
@@ -116,9 +123,9 @@ export const MORE_KEYS = [
 
 // Every key name and modifier name the UI can send, so a test can prove the server accepts
 // all of them. Modifiers travel in `mods`, never as a key name.
-const ALL_BUTTONS = [...KEY_ROWS.flat(), ...MORE_KEYS];
+const ALL_BUTTONS = [...KEY_ROWS.flat(), ...MORE_KEYS, ...MEDIA_KEYS];
 export function allKeyNames() {
-  return [...new Set(ALL_BUTTONS.filter((k) => k.kind === 'key').map((k) => k.name))];
+  return [...new Set(ALL_BUTTONS.filter((k) => k.kind === 'key' || k.kind === 'media').map((k) => k.name))];
 }
 export function allModNames() {
   return [...new Set(ALL_BUTTONS.filter((k) => k.kind === 'mod').map((k) => k.name))];
