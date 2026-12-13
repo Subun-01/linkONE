@@ -36,7 +36,7 @@ export function sanitizeItems(items) {
 }
 
 // The PC decides the hold length (macros.json "hold_ms"); clamp to the range it accepts.
-export const DEFAULT_MACRO_HOLD_MS = 1000;
+export const DEFAULT_MACRO_HOLD_MS = 500;
 function holdMsOf(i) {
   const v = i.hold_ms;
   return Number.isInteger(v) ? Math.min(10000, Math.max(1000, v)) : DEFAULT_MACRO_HOLD_MS;
