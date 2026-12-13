@@ -104,3 +104,13 @@ button.link { background: none; border: 0; color: var(--muted); font-weight: 400
 .syskeys button.hold, .macrokeys button.hold { border-color: #a33; }
 
 .chip.danger { border-color: #a33; color: #e88; }
+
+/* Monitor panel: label, value, thin bar (--w), and per-core mini bars (--h). */
+#monitor[hidden] { display: none; }
+#monitor-list { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.mrow { display: grid; grid-template-columns: 7em 1fr; gap: 2px 8px; align-items: center; }
+.mlabel { color: var(--muted); }
+.mvalue { font-variant-numeric: tabular-nums; }
+.mbar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--w, 0%), #ffffff1a var(--w, 0%)); }
+.mcores { display: flex; gap: 2px; height: 28px; align-items: flex-end; }
+.mcores span { flex: 1; height: var(--h, 0%); min-height: 2px; background: var(--accent); opacity: .8; border-radius: 1px; }

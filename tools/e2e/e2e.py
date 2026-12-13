@@ -321,6 +321,12 @@ async def browser_checks(st: Stack, pin: str) -> None:
                   "a 3 s touch hold on a confirm-macro sends alt+f4")
             await tap("#macros-toggle")
 
+            await tap("#monitor-toggle")
+            check(await wait_for_js(c, "(() => { const t = document.getElementById('monitor-list').textContent;"
+                                       " return /CPU\\s*\\d+%/.test(t) && /Memory/.test(t) && /Uptime/.test(t); })()", 5),
+                  "Monitor shows live CPU %, memory and uptime from the PC")
+            await tap("#monitor-toggle")
+
             await tap("#power-toggle")
             await hold("#power .syskeys button.hold:nth-child(3)", 3.3)
             check(await wait_for(lambda: "systemctl poweroff" in read(st.tmp / "fake_cmds.log"), 3),

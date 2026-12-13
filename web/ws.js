@@ -75,6 +75,8 @@ export class Link {
       }
     } else if (msg.t === 'unpaired') {
       this.unpaired = true;
+    } else if (msg.t === 'stats') {
+      if (this.ev.stats) this.ev.stats(msg);
     } else if (msg.t === 'macros') {
       if (this.ev.macros) this.ev.macros(msg);
     } else if (msg.t === 'macro_result') {
@@ -179,6 +181,9 @@ export class Link {
   sendSystemArm(action) { this._sendJson({ t: 'system_arm', action }); }
   sendSystemCancel() { this._sendJson({ t: 'system_cancel' }); }
   sendSystem(action) { this._sendJson({ t: 'system', action }); }
+  // Live system monitor: the server pushes `stats` once a second while on.
+  monitor(on) { this._sendJson({ t: 'monitor', on: !!on }); }
+
   // Macro deck (docs/protocol.md): the phone only ever sends ids.
   requestMacros() { this._sendJson({ t: 'macros' }); }
   sendMacro(id) { this._sendJson({ t: 'macro', id }); }

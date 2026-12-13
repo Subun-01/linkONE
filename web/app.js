@@ -4,6 +4,7 @@ import { Trackpad } from './trackpad.js';
 import { KeyPanel } from './keypanel.js';
 import { SysPanel } from './syspanel.js';
 import { MacroPanel } from './macropanel.js';
+import { MonitorPanel } from './monitorpanel.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -41,10 +42,11 @@ const link = new Link({
     $('status').dataset.state = name;
     $('status-text').textContent = STATUS_TEXT[name] || '';
     $('pair-error').textContent = needsPairing && detail ? (PAIR_ERRORS[detail] || 'Pairing failed.') : '';
-    if (name === 'ready') { pad.start(); requestWakeLock(); } else { pad.stop(); }
+    if (name === 'ready') { pad.start(); requestWakeLock(); stats.sync(); } else { pad.stop(); }
   },
   system(msg) { power.onResult(msg); },
   macros(msg) { deck.onDeck(msg); },
+  stats(msg) { stats.onStats(msg); },
   macroResult(msg) { deck.onResult(msg); },
   rtt(ms, engineUp) {
     rtts.push(ms);
@@ -70,6 +72,7 @@ const keys = new KeyPanel(link, {
 });
 
 const power = new SysPanel(link, { panel: $('power'), toggle: $('power-toggle'), note: $('power-note') });
+const stats = new MonitorPanel(link, { panel: $('monitor'), toggle: $('monitor-toggle'), list: $('monitor-list') });
 const deck = new MacroPanel(link, { panel: $('macros'), toggle: $('macros-toggle'), note: $('macros-note') });
 
 // --- unpair: the PC forgets this phone; a new PIN is needed to come back ------------------
@@ -127,7 +130,9 @@ setInterval(() => {
 
 // --- phone lifecycle ----------------------------------------------------------------
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pad.cancel(); keys.reset(); power.cancel(); deck.cancel(); } else link.resume();
+  if (document.hidden) { pad.cancel(); keys.reset(); power.cancel(); deck.cancel(); }
+  else link.resume();
+  stats.sync();
 });
 window.addEventListener('blur', () => pad.cancel());
 window.addEventListener('pagehide', () => { pad.cancel(); power.cancel(); deck.cancel(); });

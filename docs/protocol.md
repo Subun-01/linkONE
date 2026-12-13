@@ -61,12 +61,29 @@ Text frames, JSON:
 | `{"t":"key","name":"c","mods":["ctrl"]}` | nothing (a key tap, see below) |
 | `{"t":"text","s":"Hello, wörld!"}` | nothing (types the text, see below) |
 | `{"t":"unpair"}` | `{"t":"unpaired"}`, then the server deletes this device's token and closes every session of it with 4001 `unpaired` / `revoked` |
+| `{"t":"monitor","on":true}` | `{"t":"stats",...}` once per second until `{"t":"monitor","on":false}` or disconnect |
 | `{"t":"macros"}` | `{"t":"macros","items":[{"id":"term","label":"Terminal","confirm":false}]}` (plus `"error":"bad_config"` if the PC's file is invalid) |
 | `{"t":"macro","id":"term"}` | `{"t":"macro_result","id":"term","ok":true}` or `...,"ok":false,"error":"..."}` |
 | `{"t":"macro_arm","id":"close"}` / `{"t":"macro_cancel"}` | nothing (hold-to-confirm, as for system actions) |
 | `{"t":"system_arm","action":"suspend"}` | nothing (starts the hold clock, see below) |
 | `{"t":"system_cancel"}` | nothing (clears every arm of this connection) |
 | `{"t":"system","action":"lock"}` | `{"t":"system_result","action":"lock","ok":true}` or `...,"ok":false,"error":"..."}` |
+
+### Monitor messages
+
+`on` must be a JSON boolean (anything else closes the connection). A connection has at most one
+feed; subscribing again replaces it. Each `stats` message (about 400 bytes):
+
+```json
+{"t":"stats","cpu":12.3,"cores":[10.0,14.5],"mem_used":4583059456,"mem_total":7471476736,
+ "swap_used":0,"swap_total":4294963200,"load":[0.57,0.82,0.73],"temp_c":49.0,
+ "battery":{"percent":100,"status":"Full"},"net_rx":174,"net_tx":326,
+ "disk_used":72697716736,"disk_total":501809635328,"uptime":1296}
+```
+
+Sizes in bytes, rates in bytes/s, `uptime` in seconds. Any field can be `null` when the PC does
+not have it (no battery, no sensor) or on the first sample (`cpu`, `net_*` need two samples).
+No process information is ever sent.
 
 ### Macro messages
 

@@ -80,6 +80,12 @@ The services start when you log in. Open the app on the phone and use it.
 
 Tap the status bar to show latency numbers.
 
+## Monitor
+
+Tap **Monitor** for live CPU (total and per core), memory, temperature, battery, network speed,
+disk and uptime. The PC only samples while the panel is open on a visible phone screen
+(about 1.6 ms of CPU per second).
+
 ## Macro deck
 
 `linkone macro init` writes `~/.config/linkone/macros.json` (mode 0600). Each entry has an `id`,

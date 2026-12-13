@@ -88,6 +88,12 @@ A macro can launch a program, so `macros.json` is as sensitive as your shell rc 
   at load time. There is no `shell` macro type on purpose.
 - `confirm: true` macros need the server-timed hold; every run is logged with the device name.
 
+## System monitor
+
+Read-only numbers from `/proc` and `/sys` (CPU, memory, temperature, battery, network totals,
+disk, load, uptime), only to authenticated phones and only while subscribed. No process list,
+no file names, no per-connection network data.
+
 ## Not covered
 
 - A compromised phone or a compromised PC account.

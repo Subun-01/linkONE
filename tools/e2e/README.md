@@ -2,7 +2,7 @@
 
 ```bash
 make -C engine
-python3 tools/e2e/e2e.py              # 23 checks; --no-browser skips headless Chrome
+python3 tools/e2e/e2e.py              # 24 checks; --no-browser skips headless Chrome
 python3 tools/e2e/latency.py          # loopback latency floor
 ```
 

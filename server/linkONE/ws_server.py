@@ -13,6 +13,7 @@ from . import keymap
 from .auth import AuthManager, PairingError
 from .engine_client import EngineClient
 from .macros import MacroDeck
+from .monitor import PUSH_INTERVAL, Monitor
 from .system_actions import SystemActions
 from .protocol import RELEASE_ALL, ProtocolError, encode_key, parse_input_frame, release_message
 
@@ -47,7 +48,9 @@ class RateLimiter:
 
 class Server:
     def __init__(self, auth: AuthManager, engine: EngineClient, system: SystemActions | None = None,
-                 macros: MacroDeck | None = None) -> None:
+                 macros: MacroDeck | None = None, monitor: Monitor | None = None) -> None:
+        self._monitor = monitor or Monitor()
+        self._feeds: dict = {}  # ws -> task pushing live stats (Unit 11)
         self._system = system or SystemActions()
         self._macros = macros
         self._auth = auth
@@ -87,6 +90,9 @@ class Server:
         except ConnectionClosed:
             pass
         finally:
+            feed = self._feeds.pop(ws, None)
+            if feed is not None:
+                feed.cancel()
             if device_id is not None:
                 self._sessions.get(device_id, set()).discard(ws)
             # Whatever the reason the phone went away, nothing it held stays held.
@@ -184,6 +190,17 @@ class Server:
                 return False
             await self._type(ws, chords)
             return True
+        if kind == "monitor":
+            on = msg.get("on")
+            if not isinstance(on, bool):
+                await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
+                return False
+            feed = self._feeds.pop(ws, None)
+            if feed is not None:
+                feed.cancel()
+            if on:
+                self._feeds[ws] = asyncio.create_task(self._push_stats(ws))
+            return True
         if kind == "unpair":
             # The phone removes its own pairing. Revoke FIRST, so the token is dead before
             # anything else happens; then close every live session of this device.
@@ -221,6 +238,15 @@ class Server:
             return True
         await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
         return False
+
+    async def _push_stats(self, ws) -> None:
+        """One small JSON message per second while the phone's Monitor panel is open."""
+        try:
+            while True:
+                await ws.send(json.dumps(self._monitor.snapshot()))
+                await asyncio.sleep(PUSH_INTERVAL)
+        except ConnectionClosed:
+            pass
 
     async def _handle_macro(self, ws, kind: str, msg: dict, arms: dict[str, float], who: str) -> bool:
         deck = self._macros
