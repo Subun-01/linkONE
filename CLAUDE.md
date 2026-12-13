@@ -1,6 +1,6 @@
 # linkONE: project context for Claude Code
 
-linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.7.0. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
+linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.8.0. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
 
 ## Architecture (read this before changing anything)
 
@@ -47,21 +47,21 @@ Unit tests, contract tests (the web key names are checked against the server; th
 
 ## State of the project
 
-Done and confirmed on my phone: Units 1 to 5 (engine, server + pairing, trackpad, keyboard). Unit 6 (CLI, packaging, docs, keyboard-refocus fix) is delivered; real-device verification pending: keyboard no longer pops back after Back, reboot-and-login with no terminal, `linkone revoke` kicking a live phone, latency numbers for `LATENCY.md`.
+Done and confirmed on my phone/PC: Units 1 to 8 (engine, server + pairing, trackpad, keyboard, CLI/packaging, HTTPS with local CA, media keys, lock/suspend/poweroff with hold). Still worth recording: latency numbers in `LATENCY.md` over HTTPS.
 
-Known limits: HTTPS is implemented (Unit 7, real-phone CA install unverified); Unicode typing uses the GTK/IBus Ctrl+Shift+U trick (best effort); a dropped key-up after an engine-backlog overflow can stay down until `linkone-engine` restarts; no Origin check on the WebSocket (token auth makes cross-site use fail, but an allowlist is a cheap extra layer).
+Known limits: HTTPS uses a user-installed local CA (Unit 7); Unicode typing uses the GTK/IBus Ctrl+Shift+U trick (best effort); a dropped key-up after an engine-backlog overflow can stay down until `linkone-engine` restarts; no Origin check on the WebSocket (token auth makes cross-site use fail, but an allowlist is a cheap extra layer).
 
 ## Roadmap (suggested order)
 
 1. (done in code) HTTPS with a local name-constrained CA, not mkcert.
-2. (Unit 8, code done) media/volume keys via the key path, lock/suspend/poweroff via fixed loginctl/systemctl commands with a hold; real-phone and real-PC verification pending. 3. Whitelisted macro deck. 4. Live system monitor from /proc and /sys. 5. Local voice commands (Whisper.cpp + small local model, confirmation before acting).
+2. (done, Unit 8) media keys + lock/suspend/poweroff. 3. Whitelisted macro deck. 4. Live system monitor from /proc and /sys. 5. Local voice commands (Whisper.cpp + small local model, confirmation before acting).
 6. Idea under discussion: screen mirror with touch-screen mode (button swaps the trackpad for the live desktop; taps map to absolute coordinates). Needs: an absolute-pointer virtual device and protocol message in the engine, a binary video channel plus UI toggle, capture through the GNOME screen-share portal (permission prompt on the PC). Do HTTPS first; a screen stream is sensitive. Build capture as a separate on-demand component.
 
 ## How I want you to work
 
 - I am learning: explain the mechanism behind each decision. Work unit by unit: discuss design first, wait for my go-ahead, build in small tested steps, end with experiments I can run myself.
 - Ask only when the decision is mine; otherwise decide and say so. Never claim it works unless you ran it; list what is unverified.
-- Remind me when to commit, push and tag (v0.7.0 tagged locally, not pushed; Unit 6 device checks still tracked above).
+- Remind me when to commit, push and tag (v0.8.0 is the latest tag).
 - Keep dependencies few and licences clean; I may publish this as open source (licence not chosen yet; check my internship IP terms first).
 
 ## Related work in other places (context only)
