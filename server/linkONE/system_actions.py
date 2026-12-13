@@ -29,6 +29,12 @@ ACTIONS: dict[str, list[str]] = {
 NEEDS_HOLD = frozenset({"suspend", "poweroff"})
 
 MIN_HOLD = 2.5      # seconds; the phone holds 3 s, the gap absorbs network jitter
+JITTER = 0.5        # seconds the server forgives between the phone's timer and its own
+
+
+def min_hold_for(hold_ms: int) -> float:
+    """Server-side minimum for a hold the phone times as `hold_ms` (3000 ms -> 2.5 s)."""
+    return max(0.5, hold_ms / 1000 - JITTER)
 ARM_TTL = 15.0      # an arm older than this is stale
 COOLDOWN = {"lock": 2.0, "suspend": 10.0, "poweroff": 10.0}
 COMMAND_TIMEOUT = 10.0
@@ -64,12 +70,12 @@ class HoldGate:
     def arm(self, arms: dict[str, float], key: str) -> None:
         arms[key] = self._clock()
 
-    def check(self, arms: dict[str, float], key: str) -> str | None:
+    def check(self, arms: dict[str, float], key: str, min_hold: float = MIN_HOLD) -> str | None:
         armed_at = arms.pop(key, None)      # consumed whatever happens next
         if armed_at is None:
             return "not_armed"
         held = self._clock() - armed_at
-        if held < MIN_HOLD:
+        if held < min_hold:
             return "too_soon"
         if held > ARM_TTL:
             return "expired"

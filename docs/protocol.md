@@ -91,7 +91,8 @@ The deck lives on the PC (`~/.config/linkone/macros.json`, see `linkone macro in
 only ever receives `id`, `label`, `confirm` and only ever sends an `id`
 (`^[a-z0-9][a-z0-9_-]{0,31}$`; anything else is a protocol error). Errors in `macro_result`:
 `unknown_macro` (not in the current file), `not_armed` / `too_soon` / `expired` (a `confirm`
-macro needs `macro_arm` 2.5 to 15 s before `macro`), `cooldown` (1 s per macro), `failed`
+macro needs `macro_arm` at least `hold_ms` - 0.5 s, minimum 0.5 s, and at most 15 s before `macro`;
+the listing carries `hold_ms` for confirm macros, default 1000, set per macro on the PC), `cooldown` (1 s per macro), `failed`
 (a `launch` program could not be started). Macro arms are separate from system-action arms.
 
 ### System messages (lock, suspend, power off)

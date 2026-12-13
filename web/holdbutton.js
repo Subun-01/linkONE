@@ -1,9 +1,11 @@
 // DOM glue: a "hold for 3 seconds" button, shared by the Power and Macros panels.
 // The fill grows while held; lifting early (or calling cancel) aborts. The server times the hold
 // independently, so this is a convenience for the human, not the security check.
-import { Hold } from './system.js';
+import { HOLD_MS, Hold } from './system.js';
 
-export function bindHold(button, { arm, fire, cancel }) {
+// holdMs: how long the fill takes. Defaults to the Power panel's 3 s; macros pass the value the
+// PC sent (the PC also enforces it, so a shorter value here would only be refused).
+export function bindHold(button, { arm, fire, cancel }, holdMs = HOLD_MS) {
   let hold = null;
   let raf = 0;
   const reset = () => {
@@ -24,7 +26,7 @@ export function bindHold(button, { arm, fire, cancel }) {
     e.preventDefault();
     if (hold) return;
     button.setPointerCapture(e.pointerId);
-    const h = new Hold();
+    const h = new Hold(holdMs);
     h.start(performance.now());
     hold = h;
     arm();                           // the server starts its own clock now

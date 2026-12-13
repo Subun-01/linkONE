@@ -3,8 +3,8 @@
 // actual keys / text / program (~/.config/linkone/macros.json), see docs/protocol.md.
 
 export const MACRO_ERROR_TEXT = {
-  not_armed: 'Hold the button for 3 seconds.',
-  too_soon: 'Released too early. Hold for 3 seconds.',
+  not_armed: 'Hold the button until it fills.',
+  too_soon: 'Released too early. Hold until the button fills.',
   expired: 'Took too long. Try again.',
   cooldown: 'Just ran that. Wait a moment.',
   unknown_macro: 'That macro no longer exists. Reopen Macros to refresh.',
@@ -27,5 +27,17 @@ export function sanitizeItems(items) {
   if (!Array.isArray(items)) return [];
   return items
     .filter((i) => i && typeof i.id === 'string' && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(i.id))
-    .map((i) => ({ id: i.id, label: typeof i.label === 'string' ? i.label.slice(0, 24) : i.id, confirm: i.confirm === true }));
+    .map((i) => ({
+      id: i.id,
+      label: typeof i.label === 'string' ? i.label.slice(0, 24) : i.id,
+      confirm: i.confirm === true,
+      holdMs: holdMsOf(i),
+    }));
+}
+
+// The PC decides the hold length (macros.json "hold_ms"); clamp to the range it accepts.
+export const DEFAULT_MACRO_HOLD_MS = 1000;
+function holdMsOf(i) {
+  const v = i.hold_ms;
+  return Number.isInteger(v) ? Math.min(10000, Math.max(1000, v)) : DEFAULT_MACRO_HOLD_MS;
 }

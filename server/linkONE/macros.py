@@ -17,7 +17,8 @@ Security model, in order of importance:
   * `launch` runs one program with fixed arguments, NO shell (no pipes, globbing, $VARS). The
     program is resolved to an absolute path when the file is loaded.
   * `keys` / `text` reuse the keyboard path (same validation as typing on the phone).
-  * "confirm": true needs the server-timed 3 s hold (HoldGate), like suspend.
+  * "confirm": true needs a server-timed hold (HoldGate): "hold_ms" (default 1000) is how long
+    the phone shows the fill; the server requires hold_ms - 0.5 s (min 0.5 s) between arm and run.
   * Every run is logged with the device name; a short per-macro cooldown stops repeats.
 
 The file is re-read when it changes (mtime), so editing it needs no restart.
@@ -38,7 +39,7 @@ from typing import Awaitable, Callable
 
 from . import keymap
 from .protocol import ProtocolError
-from .system_actions import HoldGate
+from .system_actions import HoldGate, min_hold_for
 
 log = logging.getLogger("macros")
 
@@ -48,6 +49,8 @@ MAX_ARGS = 16
 MAX_ARG_LEN = 256
 MAX_LABEL = 24
 COOLDOWN = 1.0
+DEFAULT_HOLD_MS = 1000       # confirm-macros: how long the phone's hold lasts unless hold_ms says otherwise
+HOLD_MS_RANGE = (1000, 10000)
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 EXAMPLE = {
@@ -56,7 +59,7 @@ EXAMPLE = {
         {"id": "copy", "label": "Copy", "keys": ["ctrl+c"]},
         {"id": "paste", "label": "Paste", "keys": ["ctrl+v"]},
         {"id": "overview", "label": "Overview", "keys": ["super"]},
-        {"id": "close-window", "label": "Close window", "keys": ["alt+f4"], "confirm": True},
+        {"id": "close-window", "label": "Close window", "keys": ["alt+f4"], "confirm": True, "hold_ms": 1000},
     ]
 }
 
@@ -74,10 +77,14 @@ class Macro:
     text: str = ""
     argv: tuple = ()
     confirm: bool = False
+    hold_ms: int = DEFAULT_HOLD_MS
 
     def public(self) -> dict:
         """What the phone may know. Never the command."""
-        return {"id": self.id, "label": self.label, "confirm": self.confirm}
+        out = {"id": self.id, "label": self.label, "confirm": self.confirm}
+        if self.confirm:
+            out["hold_ms"] = self.hold_ms
+        return out
 
 
 def parse_chord(chord: object) -> list[int]:
@@ -111,10 +118,15 @@ def _parse_one(raw: object, seen: set[str]) -> Macro:
     confirm = raw.get("confirm", False)
     if not isinstance(confirm, bool):
         raise MacroConfigError(f"{mid}: confirm must be true or false")
+    hold_ms = raw.get("hold_ms", DEFAULT_HOLD_MS)
+    if "hold_ms" in raw and not confirm:
+        raise MacroConfigError(f"{mid}: hold_ms only makes sense with \"confirm\": true")
+    if type(hold_ms) is not int or not HOLD_MS_RANGE[0] <= hold_ms <= HOLD_MS_RANGE[1]:
+        raise MacroConfigError(f"{mid}: hold_ms must be a whole number from {HOLD_MS_RANGE[0]} to {HOLD_MS_RANGE[1]}")
     kinds = [k for k in ("keys", "text", "launch") if k in raw]
     if len(kinds) != 1:
         raise MacroConfigError(f"{mid}: needs exactly one of keys, text, launch")
-    unknown = set(raw) - {"id", "label", "confirm", "keys", "text", "launch"}
+    unknown = set(raw) - {"id", "label", "confirm", "hold_ms", "keys", "text", "launch"}
     if unknown:
         raise MacroConfigError(f"{mid}: unknown field(s) {sorted(unknown)}")
     kind = kinds[0]
@@ -122,7 +134,7 @@ def _parse_one(raw: object, seen: set[str]) -> Macro:
         keys = raw["keys"]
         if not isinstance(keys, list) or not 1 <= len(keys) <= MAX_CHORDS:
             raise MacroConfigError(f"{mid}: keys must be a list of 1..{MAX_CHORDS} chords")
-        return Macro(mid, label, kind, chords=tuple(tuple(parse_chord(c)) for c in keys), confirm=confirm)
+        return Macro(mid, label, kind, chords=tuple(tuple(parse_chord(c)) for c in keys), confirm=confirm, hold_ms=hold_ms)
     if kind == "text":
         try:
             text = keymap.validate_text(raw["text"])
@@ -130,7 +142,7 @@ def _parse_one(raw: object, seen: set[str]) -> Macro:
             raise MacroConfigError(f"{mid}: {exc}") from None
         if not text:
             raise MacroConfigError(f"{mid}: text is empty")
-        return Macro(mid, label, kind, text=text, confirm=confirm)
+        return Macro(mid, label, kind, text=text, confirm=confirm, hold_ms=hold_ms)
     argv = raw["launch"]
     if (not isinstance(argv, list) or not 1 <= len(argv) <= MAX_ARGS
             or not all(isinstance(a, str) and 0 < len(a) <= MAX_ARG_LEN and "\0" not in a for a in argv)):
@@ -138,7 +150,7 @@ def _parse_one(raw: object, seen: set[str]) -> Macro:
     exe = argv[0] if os.path.isabs(argv[0]) else shutil.which(argv[0])
     if not exe or not os.access(exe, os.X_OK):
         raise MacroConfigError(f"{mid}: program {argv[0]!r} not found or not executable")
-    return Macro(mid, label, kind, argv=(exe, *argv[1:]), confirm=confirm)
+    return Macro(mid, label, kind, argv=(exe, *argv[1:]), confirm=confirm, hold_ms=hold_ms)
 
 
 def check_file_safety(path: Path) -> None:
@@ -237,7 +249,7 @@ class MacroDeck:
             arms.pop("macro:" + mid, None)
             return None, "unknown_macro"      # e.g. the file changed after the phone listed it
         if m.confirm:
-            refused = self._gate.check(arms, "macro:" + mid)
+            refused = self._gate.check(arms, "macro:" + mid, min_hold_for(m.hold_ms))
             if refused:
                 return None, refused
         now = self._clock()

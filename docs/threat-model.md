@@ -86,7 +86,8 @@ A macro can launch a program, so `macros.json` is as sensitive as your shell rc 
   (fail closed). Any invalid entry disables the whole file, so a typo never half-loads.
 - `launch` is an argument list run without a shell; the program is resolved to an absolute path
   at load time. There is no `shell` macro type on purpose.
-- `confirm: true` macros need the server-timed hold; every run is logged with the device name.
+- `confirm: true` macros need the server-timed hold (`hold_ms`, set on the PC, 1 to 10 s); every
+  run is logged with the device name.
 
 ## System monitor
 

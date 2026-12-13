@@ -312,13 +312,13 @@ async def browser_checks(st: Stack, pin: str) -> None:
                                  and any("code=46 value=1" in e for e in st.ev_lines()[mark:])),
                   "tapping the Copy macro sends ctrl+c")
             mark = len(st.ev_lines())
-            await hold("#macros button[data-id=close]", 1.0)
+            await hold("#macros button[data-id=close]", 0.3)
             await asyncio.sleep(0.3)
             check(not any("code=62 value=1" in e for e in st.ev_lines()[mark:]),
-                  "a 1 s hold on a confirm-macro does nothing")
-            await hold("#macros button[data-id=close]", 3.3)
+                  "a 0.3 s hold on a confirm-macro does nothing")
+            await hold("#macros button[data-id=close]", 1.3)
             check(await wait_for(lambda: any("code=62 value=1" in e for e in st.ev_lines()[mark:])),
-                  "a 3 s touch hold on a confirm-macro sends alt+f4")
+                  "a 1 s touch hold (macro default hold_ms) sends alt+f4")
             await tap("#macros-toggle")
 
             await tap("#monitor-toggle")
@@ -328,6 +328,10 @@ async def browser_checks(st: Stack, pin: str) -> None:
             await tap("#monitor-toggle")
 
             await tap("#power-toggle")
+            await hold("#power .syskeys button.hold:nth-child(3)", 1.5)
+            await asyncio.sleep(0.5)
+            check("poweroff" not in read(st.tmp / "fake_cmds.log"),
+                  "a 1.5 s hold on Power off does nothing (power keeps its 3 s hold)")
             await hold("#power .syskeys button.hold:nth-child(3)", 3.3)
             check(await wait_for(lambda: "systemctl poweroff" in read(st.tmp / "fake_cmds.log"), 3),
                   "a 3 s touch hold on Power off runs the (fake) poweroff command")

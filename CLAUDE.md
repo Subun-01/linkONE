@@ -1,6 +1,6 @@
 # linkONE: project context for Claude Code
 
-linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.11.0. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
+linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.11.1. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
 
 ## Architecture (read this before changing anything)
 
@@ -11,7 +11,7 @@ phone (Chrome PWA, vanilla JS) --WebSocket :8765--> server (Python asyncio, POLI
 ```
 
 - `engine/` C++ daemon `linkone-engined`: the only process that opens `/dev/uinput`. Single-threaded `poll()`, `SO_PEERCRED` same-uid check, bitset of held keys, `release_all()` on ANY client disconnect. `--dry-run` prints `EV type= code= value=` instead of touching the kernel. Wire structs in `engine/protocol.h` (static_assert'ed sizes).
-- `server/linkONE/` Python package: `ws_server.py` (WebSocket handler, rate limit, held-input tracking, session registry), `protocol.py` (validate/clamp/re-encode binary frames), `keymap.py` (US-QWERTY, server owns the layout), `auth.py` (PIN pairing, hashed tokens, lockout, revoke), `engine_client.py` (non-blocking SEQPACKET client, droppable moves vs queued key/button messages), `static.py` (serves `web/` with strict CSP), `system_actions.py` (lock/suspend/poweroff: fixed commands; `HoldGate` = server-timed 2.5 s hold), `monitor.py` (live stats from /proc and /sys, shared 1 s sample, push while subscribed), `macros.py` (macro deck from macros.json: keys/text/launch, no shell, fail-closed, 0600-only), `tls.py` (local name-constrained CA + server cert via the openssl CLI; `linkone cert`), `control.py` + `cli.py` (local management channel and `linkone` command), `paths.py`, `net.py`, `mdns.py`.
+- `server/linkONE/` Python package: `ws_server.py` (WebSocket handler, rate limit, held-input tracking, session registry), `protocol.py` (validate/clamp/re-encode binary frames), `keymap.py` (US-QWERTY, server owns the layout), `auth.py` (PIN pairing, hashed tokens, lockout, revoke), `engine_client.py` (non-blocking SEQPACKET client, droppable moves vs queued key/button messages), `static.py` (serves `web/` with strict CSP), `system_actions.py` (lock/suspend/poweroff: fixed commands; `HoldGate` = server-timed 2.5 s hold), `monitor.py` (live stats from /proc and /sys, shared 1 s sample, push while subscribed), `macros.py` (macro deck from macros.json: keys/text/launch, no shell, fail-closed, 0600-only, per-macro `hold_ms` default 1000), `tls.py` (local name-constrained CA + server cert via the openssl CLI; `linkone cert`), `control.py` + `cli.py` (local management channel and `linkone` command), `paths.py`, `net.py`, `mdns.py`.
 - `web/` phone app, no build step. Pure logic (`gestures.js`, `keyboard.js`) is Node-testable; DOM glue (`trackpad.js`, `keypanel.js`, `ws.js`, `app.js`) is covered by headless-Chrome tests.
 - `system/` udev rule (uaccess), module config, systemd USER units, root-needing `install-system.sh`. `install.sh` / `uninstall.sh` are non-root.
 - `docs/protocol.md` is the wire-protocol source of truth; `docs/threat-model.md` is the security model. Keep both in step with code.
@@ -43,7 +43,7 @@ Gotchas: delete `__pycache__` after mutation tests (same-size edits in the same 
 
 ## Testing standard
 
-Unit tests, contract tests (the web key names are checked against the server; the keymap against `/usr/include/linux/input-event-codes.h`), mutation checks for security-relevant code (prove the test fails when the check is removed), and headless-Chrome end-to-end with real touch events against a real server plus the engine in `--dry-run`. `python tools/e2e/e2e.py` runs the real server (TLS) + engine in `--dry-run` through a protocol client and headless Chrome with real touch events (24 checks, uses a temp dir, touches nothing real); `tools/e2e/latency.py` prints the loopback latency floor. Run both before a release.
+Unit tests, contract tests (the web key names are checked against the server; the keymap against `/usr/include/linux/input-event-codes.h`), mutation checks for security-relevant code (prove the test fails when the check is removed), and headless-Chrome end-to-end with real touch events against a real server plus the engine in `--dry-run`. `python tools/e2e/e2e.py` runs the real server (TLS) + engine in `--dry-run` through a protocol client and headless Chrome with real touch events (25 checks, uses a temp dir, touches nothing real); `tools/e2e/latency.py` prints the loopback latency floor. Run both before a release.
 
 ## State of the project
 

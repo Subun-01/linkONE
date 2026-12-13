@@ -109,7 +109,8 @@ def test_listing_never_exposes_commands(tmp_path):
                                             {"id": "s", "label": "Sig", "text": "my secret text", "confirm": True}]})
     items, err = d.listing()
     assert err is None
-    assert items == [{"id": "f", "label": "Files", "confirm": False}, {"id": "s", "label": "Sig", "confirm": True}]
+    assert items == [{"id": "f", "label": "Files", "confirm": False},
+                     {"id": "s", "label": "Sig", "confirm": True, "hold_ms": macros.DEFAULT_HOLD_MS}]
     assert "secret" not in json.dumps(items)
 
 
@@ -138,15 +139,44 @@ def test_missing_file_is_an_empty_deck(tmp_path):
     assert d.listing() == ([], None)
 
 
-def test_confirm_macro_needs_the_hold(tmp_path):
+def test_confirm_macro_default_hold_is_1000_ms(tmp_path):
+    """Phone fills for 1.0 s; the server forgives 0.5 s of jitter, so it needs >= 0.5 s."""
     d, clock, _ = deck_with(tmp_path, {"macros": [{"id": "c", "keys": ["alt+f4"], "confirm": True}]})
     arms = {}
     assert d.prepare(arms, "c", "t") == (None, "not_armed")
-    d.arm(arms, "c"); clock.t += 1
+    d.arm(arms, "c"); clock.t += 0.3
     assert d.prepare(arms, "c", "t") == (None, "too_soon")
-    d.arm(arms, "c"); clock.t += 3
+    d.arm(arms, "c"); clock.t += 1.0
     m, err = d.prepare(arms, "c", "t")
     assert err is None and m.id == "c"
+
+
+def test_hold_ms_is_set_per_macro_and_enforced_by_the_server(tmp_path):
+    d, clock, _ = deck_with(tmp_path, {"macros": [{"id": "slow", "keys": ["a"], "confirm": True, "hold_ms": 3000}]})
+    assert d.listing()[0][0]["hold_ms"] == 3000
+    arms = {}
+    d.arm(arms, "slow"); clock.t += 2.0                      # a phone that lies and fires after 2 s
+    assert d.prepare(arms, "slow", "t") == (None, "too_soon")
+    d.arm(arms, "slow"); clock.t += 2.6
+    assert d.prepare(arms, "slow", "t")[1] is None
+
+
+@pytest.mark.parametrize("entry", [
+    {"id": "x", "keys": ["a"], "hold_ms": 1000},                       # hold without confirm
+    {"id": "x", "keys": ["a"], "confirm": True, "hold_ms": 500},       # below the floor
+    {"id": "x", "keys": ["a"], "confirm": True, "hold_ms": 20000},
+    {"id": "x", "keys": ["a"], "confirm": True, "hold_ms": 1500.5},
+    {"id": "x", "keys": ["a"], "confirm": True, "hold_ms": True},      # bool is an int in Python
+    {"id": "x", "keys": ["a"], "confirm": True, "hold_ms": "1000"},
+])
+def test_bad_hold_ms_rejects_the_file(tmp_path, entry):
+    with pytest.raises(macros.MacroConfigError):
+        macros.load(write(tmp_path / "m.json", {"macros": [entry]}))
+
+
+def test_power_actions_keep_their_3_second_rule():
+    from linkONE import system_actions as sa
+    assert sa.min_hold_for(3000) == sa.MIN_HOLD == 2.5 and sa.min_hold_for(1000) == 0.5
 
 
 def test_plain_macro_runs_without_hold_but_has_a_cooldown(tmp_path):

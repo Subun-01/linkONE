@@ -96,11 +96,12 @@ a `label` and exactly one of:
   {"id": "terminal", "label": "Terminal", "keys": ["ctrl+alt+t"]},
   {"id": "sig",      "label": "Signature", "text": "Best regards,\nMe"},
   {"id": "files",    "label": "Files",    "launch": ["nautilus", "--new-window"]},
-  {"id": "close",    "label": "Close app", "keys": ["alt+f4"], "confirm": true}
+  {"id": "close",    "label": "Close app", "keys": ["alt+f4"], "confirm": true, "hold_ms": 1000}
 ]}
 ```
 
-`confirm: true` means a 3-second hold on the phone. Edits are picked up without a restart;
+`confirm: true` means hold the button until it fills: `hold_ms` long (1000 to 10000, default
+1000). The PC enforces it, so a phone cannot shorten it. Power off and suspend always need 3 s. Edits are picked up without a restart;
 `linkone macro check` tells you what is wrong if the phone says the file has an error.
 
 ## Managing it

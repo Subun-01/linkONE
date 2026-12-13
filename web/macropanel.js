@@ -35,7 +35,7 @@ export class MacroPanel {
         arm: () => { this.link.sendMacroArm(m.id); this._note(`Keep holding "${m.label}"...`); },
         fire: () => this.link.sendMacro(m.id),
         cancel: () => { this.link.sendMacroCancel(); this._note('Cancelled.'); },
-      }));
+      }, m.holdMs));
     }
     this._note(deckMessage(msg));
   }

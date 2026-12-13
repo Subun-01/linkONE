@@ -28,3 +28,13 @@ test('sanitizeItems drops malformed entries and clamps labels', () => {
   assert.equal(out[2].label, 'nolabel');
   assert.deepEqual(sanitizeItems('nope'), []);
 });
+
+test('hold length comes from the PC, defaults to 1000 ms and is clamped', () => {
+  const [a, b, c, d] = sanitizeItems([
+    { id: 'a', confirm: true },
+    { id: 'b', confirm: true, hold_ms: 2500 },
+    { id: 'c', confirm: true, hold_ms: 50 },
+    { id: 'd', confirm: true, hold_ms: '3000' },
+  ]);
+  assert.deepEqual([a.holdMs, b.holdMs, c.holdMs, d.holdMs], [1000, 2500, 1000, 1000]);
+});
