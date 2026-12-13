@@ -12,7 +12,7 @@ from typing import Callable
 
 from . import control, macros, net, paths, tls
 
-SUBCOMMANDS = {"pair", "devices", "revoke", "status", "qr", "doctor", "cert", "macro"}
+SUBCOMMANDS = {"pair", "devices", "revoke", "status", "qr", "doctor", "cert", "macro", "mirror"}
 NOT_RUNNING = "linkONE server is not running.  Start it with:  systemctl --user start linkone-server"
 
 
@@ -160,6 +160,82 @@ def cmd_macro(args, out=print) -> int:
     return 0
 
 
+GST_CHECK = ("import gi; gi.require_version('Gst', '1.0'); from gi.repository import Gst; Gst.init(None);"
+             "missing = [e for e in ('pipewiresrc', 'videoconvert', 'videoscale', 'videorate', 'jpegenc', 'appsink')"
+             " if Gst.ElementFactory.find(e) is None]; print(','.join(missing))")
+
+
+def capture_support(python: str = "/usr/bin/python3") -> tuple[bool, str]:
+    """Can the screen-capture process run here? (system python3-gi + the GStreamer elements it uses)"""
+    import subprocess
+    try:
+        r = subprocess.run([python, "-c", GST_CHECK], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"cannot run {python}: {exc}"
+    if r.returncode != 0:
+        return False, "python3-gi / GStreamer bindings missing (sudo apt install python3-gi gir1.2-gstreamer-1.0)"
+    missing = r.stdout.strip()
+    if missing:
+        return False, f"GStreamer elements missing: {missing} (gstreamer1.0-pipewire, gstreamer1.0-plugins-good)"
+    return True, "screen capture available (python3-gi + GStreamer + PipeWire)"
+
+
+def cmd_mirror(args, out=print) -> int:
+    """forget: delete the remembered screen-sharing permission. test: capture 5 s, show the numbers."""
+    token = paths.state_dir() / "mirror.token"
+    if args.action == "forget":
+        if token.exists():
+            token.unlink()
+            out("Forgot the screen-sharing permission. GNOME will ask again next time.")
+        else:
+            out("No remembered permission.")
+        return 0
+    ok, why = capture_support()
+    if not ok:
+        out(why)
+        return 1
+    import json as _json
+    import struct
+    import subprocess
+    from . import mirror as _mirror
+    argv = _mirror.MirrorConfig(token_file=token).argv()
+    out("Starting a 5 second capture. If GNOME asks, choose your screen and allow it.")
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    frames, size, t0, first = 0, 0, None, None
+    try:
+        while True:
+            head = proc.stdout.read(5)
+            if len(head) < 5:
+                break
+            kind, n = head[:1], struct.unpack("<I", head[1:])[0]
+            data = proc.stdout.read(n)
+            now = time.monotonic()
+            if kind == b"S":
+                st = _json.loads(data)
+                if st["state"] == "error":
+                    out(f"Capture failed: {st.get('error')} {st.get('detail', '')}".rstrip())
+                    return 1
+                if st["state"] == "streaming":
+                    out(f"Streaming {st['width']}x{st['height']}...")
+                continue
+            if first is None:
+                first = now
+            frames += 1
+            size += n
+            if now - first >= 5:
+                break
+    finally:
+        proc.stdin.close()
+        proc.wait(5)
+    if not frames:
+        out("No frames arrived.")
+        return 1
+    span = max(time.monotonic() - first, 1e-3)
+    out(f"{frames / span:.1f} frames/s, {size / frames / 1024:.0f} KB per frame, "
+        f"{size * 8 / span / 1e6:.1f} Mbit/s. Permission remembered: {'yes' if token.exists() else 'no'}")
+    return 0
+
+
 def cmd_qr(args, out=print) -> int:
     r = None if args.port else _try_status(args.sock)
     port = args.port or (r["port"] if r else paths.DEFAULT_PORT)
@@ -225,6 +301,8 @@ def run_doctor(sock: str | None, engine_sock: str | None, uinput: str = "/dev/ui
     checks.append(("ok", f"LAN address: {', '.join(ips)}", "") if ips
                   else ("warn", "no LAN address found", "connect this PC to Wi-Fi"))
     checks.extend(tls_checks(ips, tls_dir))
+    cap_ok, cap_why = capture_support()
+    checks.append(("ok", cap_why, "") if cap_ok else ("warn", f"screen mirror unavailable: {cap_why}", cap_why))
     port = st["port"] if st else paths.DEFAULT_PORT
     checks.append(("warn", "firewall: if the phone cannot load the page, allow the port",
                    f"sudo ufw allow from <your-subnet>/24 to any port {port} proto tcp"))
@@ -260,13 +338,15 @@ def build_parser() -> argparse.ArgumentParser:
     mc = sub.add_parser("macro", help="macro deck: init (example file), list, check")
     mc.add_argument("action", choices=["init", "list", "check"])
     mc.add_argument("--file", type=Path, default=None, help=argparse.SUPPRESS)
+    mi = sub.add_parser("mirror", help="screen mirror: test (5 s capture, shows fps), forget (permission)")
+    mi.add_argument("action", choices=["test", "forget"])
     sub.add_parser("doctor", help="check the setup and say how to fix what is wrong")
     return p
 
 
 COMMANDS: dict[str, Callable] = {
     "pair": cmd_pair, "devices": cmd_devices, "revoke": cmd_revoke,
-    "status": cmd_status, "qr": cmd_qr, "doctor": cmd_doctor, "cert": cmd_cert, "macro": cmd_macro,
+    "status": cmd_status, "qr": cmd_qr, "doctor": cmd_doctor, "cert": cmd_cert, "macro": cmd_macro, "mirror": cmd_mirror,
 }
 
 

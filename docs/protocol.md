@@ -62,6 +62,7 @@ Text frames, JSON:
 | `{"t":"key","name":"c","mods":["ctrl"]}` | nothing (a key tap, see below) |
 | `{"t":"text","s":"Hello, wörld!"}` | nothing (types the text, see below) |
 | `{"t":"unpair"}` | `{"t":"unpaired"}`, then the server deletes this device's token and closes every session of it with 4001 `unpaired` / `revoked` |
+| `{"t":"mirror","on":true}` | `{"t":"mirror_state","state":"starting"}`, then `waiting` (GNOME dialog shown), `streaming` (+ `width`, `height`), and binary frames (below); or `{"t":"mirror_state","state":"off","error":"..."}` |
 | `{"t":"monitor","on":true}` | `{"t":"stats",...}` once per second until `{"t":"monitor","on":false}` or disconnect |
 | `{"t":"macros"}` | `{"t":"macros","items":[{"id":"term","label":"Terminal","confirm":false}]}` (plus `"error":"bad_config"` if the PC's file is invalid) |
 | `{"t":"macro","id":"term"}` | `{"t":"macro_result","id":"term","ok":true}` or `...,"ok":false,"error":"..."}` |
@@ -69,6 +70,27 @@ Text frames, JSON:
 | `{"t":"system_arm","action":"suspend"}` | nothing (starts the hold clock, see below) |
 | `{"t":"system_cancel"}` | nothing (clears every arm of this connection) |
 | `{"t":"system","action":"lock"}` | `{"t":"system_result","action":"lock","ok":true}` or `...,"ok":false,"error":"..."}` |
+
+### Screen mirror
+
+`on` must be a JSON boolean. The server starts a separate capture process (`capture.py`, GNOME's
+ScreenCast portal + GStreamer) only while a phone asks for it, for **one** phone at a time.
+Frames are the only binary messages the server sends to the phone:
+
+| Byte 0 | Rest | Meaning |
+|---|---|---|
+| `0x10` FRAME | a complete JPEG image (about 1280 px wide, quality 60, up to 20 per second) | the newest screen picture |
+
+Frames are "latest wins" at both ends: if the phone or the network is slow, older frames are
+skipped, never queued, so the picture never lags behind by more than a frame or two.
+`mirror_state` errors: `busy` (another phone is mirroring), `unavailable` (no capture
+interpreter), `denied` (declined on the PC), `timeout` (dialog not answered in 120 s),
+`no_portal`, `missing_gstreamer`, `capture_failed`, `capture_ended`. The capture stops on
+`{"t":"mirror","on":false}`, disconnect, unpair, or when the capture process exits.
+
+Touch-screen mode sends `ABS` (0x06) positions computed from where the finger is on the picture,
+plus the usual `BUTTON` and `SCROLL` frames: tap = left click, hold 500 ms = right click,
+drag = left button held, two fingers = scroll.
 
 ### Monitor messages
 

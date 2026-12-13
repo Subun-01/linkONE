@@ -5,6 +5,7 @@ import { KeyPanel } from './keypanel.js';
 import { SysPanel } from './syspanel.js';
 import { MacroPanel } from './macropanel.js';
 import { MonitorPanel } from './monitorpanel.js';
+import { MirrorPanel } from './mirrorpanel.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -42,11 +43,13 @@ const link = new Link({
     $('status').dataset.state = name;
     $('status-text').textContent = STATUS_TEXT[name] || '';
     $('pair-error').textContent = needsPairing && detail ? (PAIR_ERRORS[detail] || 'Pairing failed.') : '';
-    if (name === 'ready') { pad.start(); requestWakeLock(); stats.sync(); } else { pad.stop(); }
+    if (name === 'ready') { pad.start(); requestWakeLock(); stats.sync(); mirror.sync(); } else { pad.stop(); }
   },
   system(msg) { power.onResult(msg); },
   macros(msg) { deck.onDeck(msg); },
   stats(msg) { stats.onStats(msg); },
+  frame(buf) { mirror.onFrame(buf); },
+  mirrorState(msg) { mirror.onState(msg); },
   macroResult(msg) { deck.onResult(msg); },
   rtt(ms, engineUp) {
     rtts.push(ms);
@@ -72,6 +75,10 @@ const keys = new KeyPanel(link, {
 });
 
 const power = new SysPanel(link, { panel: $('power'), toggle: $('power-toggle'), note: $('power-note') });
+const mirror = new MirrorPanel(link, {
+  toggle: $('mirror-toggle'), wrap: $('screenwrap'), canvas: $('screen'), note: $('mirror-note'),
+  hideWhenOn: [$('pad'), $('buttons')],
+});
 const stats = new MonitorPanel(link, { panel: $('monitor'), toggle: $('monitor-toggle'), list: $('monitor-list') });
 const deck = new MacroPanel(link, { panel: $('macros'), toggle: $('macros-toggle'), note: $('macros-note') });
 
@@ -130,9 +137,10 @@ setInterval(() => {
 
 // --- phone lifecycle ----------------------------------------------------------------
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pad.cancel(); keys.reset(); power.cancel(); deck.cancel(); }
+  if (document.hidden) { pad.cancel(); keys.reset(); power.cancel(); deck.cancel(); mirror.cancel(); }
   else link.resume();
   stats.sync();
+  mirror.sync();
 });
 window.addEventListener('blur', () => pad.cancel());
 window.addEventListener('pagehide', () => { pad.cancel(); power.cancel(); deck.cancel(); });

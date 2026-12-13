@@ -80,6 +80,21 @@ The services start when you log in. Open the app on the phone and use it.
 
 Tap the status bar to show latency numbers.
 
+## Screen mirror (touch-screen mode)
+
+Tap **Mirror**: the trackpad becomes a live picture of your PC screen. Tap to click, hold to
+right-click, drag to select or move windows, two fingers to scroll. The first time, GNOME asks
+on the PC which screen to share; allow it (it is remembered; `linkone mirror forget` undoes
+that). While mirroring, GNOME shows its screen-sharing icon in the top bar.
+
+```bash
+linkone mirror test          # 5 s capture on the PC: shows frames/s and bandwidth
+linkone mirror forget        # GNOME will ask again next time
+```
+
+Needs `python3-gi` and GStreamer with the PipeWire plugin (default on Ubuntu desktop);
+`linkone doctor` checks it. Expect roughly 10 to 20 Mbit/s at 720p: use 5 GHz Wi-Fi.
+
 ## Monitor
 
 Tap **Monitor** for live CPU (total and per core), memory, temperature, battery, network speed,

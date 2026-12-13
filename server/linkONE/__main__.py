@@ -20,6 +20,7 @@ from .auth import PIN_TTL, AuthManager
 from .control import ControlServer, Controller
 from .engine_client import EngineClient
 from .macros import MacroDeck
+from .mirror import Mirror, MirrorConfig
 from .mdns import Advertiser
 from .static import make_process_request
 from .ws_server import MAX_MESSAGE_BYTES, Server
@@ -39,6 +40,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--insecure-http", action="store_true",
                    help="DEV ONLY: serve plain http/ws (tokens are readable on the network)")
     p.add_argument("--tls-dir", type=Path, default=None, help="where the CA and server certificate live")
+    p.add_argument("--mirror-source", choices=["portal", "test"], default="portal",
+                   help="screen mirror source; 'test' streams a moving test pattern (no screen access)")
+    p.add_argument("--capture-python", default="/usr/bin/python3",
+                   help="interpreter with python3-gi + GStreamer, used only for the capture process")
     p.add_argument("--no-mdns", action="store_true", help="do not advertise linkone.local")
     return p.parse_args(argv)
 
@@ -47,7 +52,9 @@ async def amain(args: argparse.Namespace) -> None:
     state = args.state_dir or paths.state_dir()
     auth = AuthManager(state)
     engine = EngineClient(args.engine_socket)
-    server = Server(auth, engine, macros=MacroDeck(state / "macros.json"))
+    mirror = Mirror(MirrorConfig(python=args.capture_python, source=args.mirror_source,
+                                 token_file=state / "mirror.token"))
+    server = Server(auth, engine, macros=MacroDeck(state / "macros.json"), mirror=mirror)
     ips = net.lan_ips()
     ssl_ctx = None
     if args.insecure_http:

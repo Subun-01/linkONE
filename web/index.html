@@ -28,6 +28,10 @@
 
   <main id="pad-screen" hidden>
     <div id="pad" aria-label="Trackpad"><span>Trackpad</span></div>
+    <div id="screenwrap" hidden>
+      <canvas id="screen" width="16" height="9" aria-label="PC screen: tap to click, hold to right-click, drag, two fingers to scroll"></canvas>
+    </div>
+    <p id="mirror-note" class="note" aria-live="polite"></p>
     <div id="buttons">
       <button data-button="0">Left</button>
       <button data-button="2" class="small">Mid</button>
@@ -57,6 +61,7 @@
     <div id="media" hidden aria-label="Media controls"></div>
     <div id="settings">
       <button id="keys-toggle" type="button" class="chip">Keyboard</button>
+      <button id="mirror-toggle" type="button" class="chip">Mirror</button>
       <button id="media-toggle" type="button" class="chip">Media</button>
       <button id="macros-toggle" type="button" class="chip">Macros</button>
       <button id="monitor-toggle" type="button" class="chip">Monitor</button>

@@ -2,7 +2,7 @@
 // Wire format: docs/protocol.md
 
 const TOKEN_KEY = 'linkone.token';
-const MSG_MOVE = 1, MSG_BUTTON = 2, MSG_SCROLL = 3;
+const MSG_MOVE = 1, MSG_BUTTON = 2, MSG_SCROLL = 3, MSG_ABS = 6, MSG_FRAME = 0x10;
 const MAX_BUFFERED = 8192;  // bytes; above this the link is congested, so drop cursor moves
 
 export class Link {
@@ -55,7 +55,11 @@ export class Link {
   }
 
   _onMessage(e) {
-    if (typeof e.data !== 'string') return;
+    if (typeof e.data !== 'string') {
+      // The only binary message the server sends: a mirror frame (0x10 + JPEG).
+      if (e.data instanceof ArrayBuffer && e.data.byteLength > 1 && new Uint8Array(e.data, 0, 1)[0] === MSG_FRAME && this.ev.frame) this.ev.frame(e.data);
+      return;
+    }
     let msg;
     try { msg = JSON.parse(e.data); } catch { return; }
     if (msg.t === 'paired') {
@@ -75,6 +79,8 @@ export class Link {
       }
     } else if (msg.t === 'unpaired') {
       this.unpaired = true;
+    } else if (msg.t === 'mirror_state') {
+      if (this.ev.mirrorState) this.ev.mirrorState(msg);
     } else if (msg.t === 'stats') {
       if (this.ev.stats) this.ev.stats(msg);
     } else if (msg.t === 'macros') {
@@ -161,6 +167,21 @@ export class Link {
     this.ws.send(b.buffer);
     this.sentFrames++;
   }
+
+  // Touch-screen mode: absolute position, x/y in 0..65535. Positions that precede a click are
+  // never dropped (force); continuous drag positions may be, like cursor moves.
+  sendAbs(x, y, force = false) {
+    if (!this._canSend() || (!force && this.ws.bufferedAmount > MAX_BUFFERED)) return;
+    const b = new DataView(new ArrayBuffer(5));
+    b.setUint8(0, MSG_ABS);
+    b.setUint16(1, x, true);
+    b.setUint16(3, y, true);
+    this.ws.send(b.buffer);
+    this.sentFrames++;
+  }
+
+  // Screen mirror on/off: the server starts/stops the capture process.
+  mirror(on) { this._sendJson({ t: 'mirror', on: !!on }); }
 
   // Never dropped: a lost button-up would leave a button stuck on the PC.
   sendButton(which, down) {

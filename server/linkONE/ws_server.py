@@ -13,6 +13,7 @@ from . import keymap
 from .auth import AuthManager, PairingError
 from .engine_client import EngineClient
 from .macros import MacroDeck
+from .mirror import Mirror
 from .monitor import PUSH_INTERVAL, Monitor
 from .system_actions import SystemActions
 from .protocol import RELEASE_ALL, ProtocolError, encode_key, parse_input_frame, release_message
@@ -48,7 +49,9 @@ class RateLimiter:
 
 class Server:
     def __init__(self, auth: AuthManager, engine: EngineClient, system: SystemActions | None = None,
-                 macros: MacroDeck | None = None, monitor: Monitor | None = None) -> None:
+                 macros: MacroDeck | None = None, monitor: Monitor | None = None,
+                 mirror: Mirror | None = None) -> None:
+        self._mirror = mirror or Mirror()
         self._monitor = monitor or Monitor()
         self._feeds: dict = {}  # ws -> task pushing live stats (Unit 11)
         self._system = system or SystemActions()
@@ -90,6 +93,7 @@ class Server:
         except ConnectionClosed:
             pass
         finally:
+            await self._mirror.stop(ws, notify=False)   # a vanished phone never keeps the screen streaming
             feed = self._feeds.pop(ws, None)
             if feed is not None:
                 feed.cancel()
@@ -200,6 +204,22 @@ class Server:
                 feed.cancel()
             if on:
                 self._feeds[ws] = asyncio.create_task(self._push_stats(ws))
+            return True
+        if kind == "mirror":
+            on = msg.get("on")
+            if not isinstance(on, bool):
+                await self._fail(ws, CLOSE_PROTOCOL, "bad_message")
+                return False
+            if not on:
+                await self._mirror.stop(ws)
+                return True
+            error = await self._mirror.start(ws)
+            reply = {"t": "mirror_state", "state": "off" if error else "starting"}
+            if error:
+                reply["error"] = error
+            else:
+                log.info("%s started screen mirroring", who)
+            await ws.send(json.dumps(reply))
             return True
         if kind == "unpair":
             # The phone removes its own pairing. Revoke FIRST, so the token is dead before

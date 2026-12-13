@@ -98,7 +98,8 @@ class Stack:
         py = os.environ.get("PYTHON", sys.executable)
         self.procs.append(subprocess.Popen(
             [py, "-m", "linkONE", "--port", str(self.port), "--no-mdns", "--engine-socket", str(sock),
-             "--control-socket", str(self.tmp / "run" / "c.sock"), "--web-root", str(ROOT / "web")],
+             "--control-socket", str(self.tmp / "run" / "c.sock"), "--web-root", str(ROOT / "web"),
+             "--mirror-source", "test"],
             env=self.env, cwd=ROOT / "server", stdout=open(self.server_log, "w"), stderr=subprocess.STDOUT))
 
     async def ready(self) -> str:
@@ -321,6 +322,11 @@ async def browser_checks(st: Stack, pin: str) -> None:
                   "a 1 s touch hold (macro default hold_ms) sends alt+f4")
             await tap("#macros-toggle")
 
+            if has_gstreamer():
+                await mirror_checks(c, st, tap, hold)
+            else:
+                print("  (mirror checks skipped: no system python3-gi + GStreamer)")
+
             await tap("#monitor-toggle")
             check(await wait_for_js(c, "(() => { const t = document.getElementById('monitor-list').textContent;"
                                        " return /CPU\\s*\\d+%/.test(t) && /Memory/.test(t) && /Uptime/.test(t); })()", 5),
@@ -353,6 +359,62 @@ async def browser_checks(st: Stack, pin: str) -> None:
             proc.wait(5)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def has_gstreamer() -> bool:
+    return subprocess.run(["/usr/bin/python3", "-c", "import gi; gi.require_version('Gst','1.0');"
+                           "from gi.repository import Gst; Gst.init(None); assert Gst.ElementFactory.find('jpegenc')"],
+                          capture_output=True).returncode == 0
+
+
+def abs_events(lines):
+    """ABS_X / ABS_Y values (EV_ABS = type 3; type 0 lines are SYN markers, not positions)."""
+    xs = [int(ln.split("value=")[1].split()[0]) for ln in lines if "type=3 code=0 value=" in ln and "dev=abs" in ln]
+    ys = [int(ln.split("value=")[1].split()[0]) for ln in lines if "type=3 code=1 value=" in ln and "dev=abs" in ln]
+    return xs, ys
+
+
+async def mirror_checks(c, st, tap, hold) -> None:
+    await tap("#mirror-toggle")
+    check(await wait_for_js(c, "document.getElementById('pad').hidden && !document.getElementById('screenwrap').hidden", 3),
+          "Mirror swaps the trackpad for the live screen")
+    check(await wait_for_js(c, "document.getElementById('screen').width === 1280 && /fps/.test(document.getElementById('mirror-note').textContent)", 10),
+          "JPEG frames arrive and are drawn (1280 wide, fps shown)")
+    x, y, w, h = await c.center("#screen")
+    tx, ty = x - w / 4, y + h / 4                               # 25 % across, 75 % down
+
+    mark = len(st.ev_lines())
+    await c.touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.05); await c.touch("touchEnd", [])
+    ok = await wait_for(lambda: any("code=272 value=0" in e for e in st.ev_lines()[mark:]))
+    xs, ys = abs_events(st.ev_lines()[mark:])
+    check(ok and xs and abs(xs[0] - 16384) < 400 and abs(ys[0] - 49151) < 400,
+          f"a tap at 25%/75% of the picture moves the absolute pointer there and left-clicks (got {xs[:1]}, {ys[:1]})")
+
+    mark = len(st.ev_lines())
+    await c.touch("touchStart", [(tx, ty)]); await asyncio.sleep(0.7); await c.touch("touchEnd", [])
+    check(await wait_for(lambda: any("code=273 value=1" in e for e in st.ev_lines()[mark:])),
+          "a long press right-clicks")
+
+    mark = len(st.ev_lines())
+    await c.touch("touchStart", [(tx, ty)])
+    for i in range(1, 8):
+        await c.touch("touchMove", [(tx + i * 12, ty - i * 6)])
+        await asyncio.sleep(0.02)
+    await c.touch("touchEnd", [])
+    await wait_for(lambda: "EV type=1 code=272 value=0" in st.ev_lines()[mark:])
+    seq = [e for e in st.ev_lines()[mark:] if "code=272" in e]
+    xs, _ = abs_events(st.ev_lines()[mark:])
+    check(seq[:1] == ["EV type=1 code=272 value=1"] and seq[-1:] == ["EV type=1 code=272 value=0"]
+          and len(xs) >= 3 and xs[-1] > xs[0], "a drag presses, follows the finger, and releases")
+
+    server_pid = str(st.procs[-1].pid)
+    check(subprocess.run(["pgrep", "-P", server_pid], capture_output=True).returncode == 0,
+          "while mirroring, the server has a capture child process")
+    await tap("#mirror-toggle")
+    # children of the server process, not a text search (that would match this test's own command line)
+    gone = await wait_for(lambda: subprocess.run(["pgrep", "-P", server_pid], capture_output=True).returncode != 0, 5)
+    check(gone and await wait_for_js(c, "!document.getElementById('pad').hidden", 2),
+          "turning Mirror off stops the capture process and brings the trackpad back")
 
 
 async def wait_for_js(c: Cdp, expr: str, timeout: float) -> bool:

@@ -95,6 +95,21 @@ Read-only numbers from `/proc` and `/sys` (CPU, memory, temperature, battery, ne
 disk, load, uptime), only to authenticated phones and only while subscribed. No process list,
 no file names, no per-connection network data.
 
+## Screen mirror
+
+The most sensitive feature: it shows everything on your screen.
+- **GNOME is the gatekeeper.** Capture goes through the ScreenCast portal: the first time, GNOME's
+  own dialog asks you to choose a screen and allow it; while capturing, GNOME shows its
+  screen-sharing indicator in the top bar. linkONE cannot hide either.
+- The permission is remembered with a portal restore token (`~/.config/linkone/mirror.token`,
+  0600). `linkone mirror forget` deletes it; GNOME also lets you revoke it.
+- The capture runs only on demand, for one authenticated phone, over TLS, and stops on
+  disconnect, unpair, or when the phone turns it off or is hidden (page in the background).
+- The capture is a separate process (system python3 + GStreamer); the network-facing server
+  never loads a media framework, and the capture process has no network access of its own.
+- Frames are never written to disk or logged.
+- Not covered: someone who can see the phone's screen sees your PC screen.
+
 ## Not covered
 
 - A compromised phone or a compromised PC account.
