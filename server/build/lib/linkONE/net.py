@@ -36,5 +36,5 @@ def lan_ips() -> list[str]:
     return out
 
 
-def urls(port: int, ips: list[str] | None = None) -> list[str]:
-    return [f"http://{ip}:{port}/" for ip in (lan_ips() if ips is None else ips)]
+def urls(port: int, ips: list[str] | None = None, scheme: str = "https") -> list[str]:
+    return [f"{scheme}://{ip}:{port}/" for ip in (lan_ips() if ips is None else ips)]

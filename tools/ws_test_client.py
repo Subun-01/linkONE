@@ -10,7 +10,7 @@ Usage (run inside the server's virtualenv, which has `websockets`):
   ws_test_client.py badtoken           expect rejection
   ws_test_client.py garbage            authenticate, then send a malformed frame
 
-Environment: WS_URL (default ws://127.0.0.1:8765), TOKEN_FILE (default .test_token)
+Environment: WS_URL (default ws://127.0.0.1:8765; start the server with --insecure-http for it), TOKEN_FILE (default .test_token)
 """
 import asyncio
 import json

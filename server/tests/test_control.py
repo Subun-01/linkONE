@@ -296,4 +296,5 @@ def test_state_dir_does_not_clobber_existing_new_config(tmp_path, monkeypatch):
 def test_net_filters_unusable_addresses():
     assert not net._usable("127.0.0.1") and not net._usable("169.254.1.1") and not net._usable("::1")
     assert net._usable("192.168.1.20")
-    assert net.urls(8765, ["192.168.1.20"]) == ["http://192.168.1.20:8765/"]
+    assert net.urls(8765, ["192.168.1.20"]) == ["https://192.168.1.20:8765/"]
+    assert net.urls(8765, ["192.168.1.20"], "http") == ["http://192.168.1.20:8765/"]

@@ -39,14 +39,24 @@ The ability to create keyboard and mouse input on the PC, and the secrets that g
   address-family filter, W^X for the engine, ...).
 - **Web hardening**: strict CSP (`script-src 'self'`), path traversal blocked, allowlisted file types.
 
-## Accepted risk: plain HTTP
+## Transport: HTTPS / WSS with a local CA
 
-The page and the WebSocket use `http://` / `ws://`. On a network you do not control, someone
-who can sniff traffic could read the token as it is sent, and then control your PC.
+The page and the WebSocket are served over TLS (1.2+). `linkone cert` (or the first server start)
+creates a local CA and a server certificate with the `openssl` CLI.
 
-- **Use it on your home or hotspot network.** Do not use it on a public or shared Wi-Fi.
+- The CA is **name-constrained** to `linkone.local`, `localhost` and private-range IPs, so a
+  leaked `ca.key` cannot mint a certificate for a public site, even if `ca.crt` is trusted by a phone.
+- `ca.key` stays on the PC (`~/.config/linkone/tls/`, dir 0700, files 0600) because the server
+  needs it to re-issue the server certificate when the PC's IP changes. Anyone who can read your
+  home directory as you can already control your PC, so this adds no new local exposure.
+- Only `ca.crt` goes to the phone. Verify its fingerprint on the phone; do not fetch it over the network.
+- Installing a CA on Android lets that CA vouch for the names it is constrained to. Remove it
+  (Settings -> Security -> Credentials -> User) if you stop using linkONE.
+- The CSP only allows `wss:`, and there is no HTTP listener, so there is no downgrade path.
+  `--insecure-http` is a dev flag that logs a warning; never use it on a shared network.
+- Not covered: a malicious process running as you (it can read the CA key), and an attacker who
+  convinces you to install a different CA (hence the fingerprint check).
 - Pair with a PIN only while you are looking at the PC; the PIN window closes after one use.
-- Fix planned: a dedicated unit for HTTPS with a locally trusted certificate (mkcert).
 - If in doubt: `linkone revoke` and re-pair.
 
 ## Not covered

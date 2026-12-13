@@ -40,6 +40,22 @@ system/install-system.sh      # the only sudo step: lets your login use /dev/uin
 linkone doctor                # everything should say [ ok ]
 ```
 
+## Trust the PC on your phone (once)
+
+The page and the WebSocket are HTTPS/WSS, so tokens are encrypted on the Wi-Fi. For that the
+phone must trust a small local certificate authority that linkONE creates on your PC.
+
+```bash
+linkone cert                  # creates the CA, prints its path and SHA-256 fingerprint
+```
+
+Copy `ca.crt` to the phone (USB, `adb push`, or a cloud drive; **not** a link on the network),
+then *Settings -> Security -> Encryption & credentials -> Install a certificate -> CA certificate*
+and check that the fingerprint matches. Android needs a screen lock for this and shows a
+"network may be monitored" notice. The CA is limited to `linkone.local`, `localhost` and
+private LAN addresses, so even a leaked CA file cannot vouch for a public website. The CA's
+private key never leaves the PC (`~/.config/linkone/tls/`, mode 0600).
+
 ## Pair your phone
 
 ```bash
@@ -71,6 +87,7 @@ linkone status                # server up? engine connected?
 linkone devices               # paired phones and whether they are online
 linkone revoke <id>           # unpair a phone (disconnects it immediately)
 linkone qr                    # QR of the URL again (no PIN)
+linkone cert                  # (re)create the certificate; shows the CA fingerprint
 linkone doctor                # checks and the exact fix for each problem
 journalctl --user -u linkone-server -f
 systemctl --user restart linkone-server linkone-engine
@@ -84,6 +101,7 @@ systemctl --user restart linkone-server linkone-engine
 | Phone says *engine offline* | `systemctl --user status linkone-engine`; usually `/dev/uinput` permission: run `system/install-system.sh`, then **log out and in**. |
 | Phone cannot open the page (but `localhost` works) | Firewall. `sudo ufw allow from 192.168.1.0/24 to any port 8765 proto tcp` (use your subnet). Find it with `ip -4 route get 1.1.1.1`. |
 | `linkone.local` does not open on Android | Normal: Android Chrome often cannot resolve `.local`. Use the QR code or numeric address. |
+| Chrome says "Your connection is not private" | The CA is not installed on the phone (or the PC address changed and the server was not restarted). Run `linkone cert`, install `ca.crt`, restart `linkone-server`. |
 | "No PIN is active" | Run `linkone pair`. |
 | Pairing works but nothing moves after a reboot | The permission is granted per *login session*, so services start at login, not at boot. Log in at the PC. |
 | Scrolling feels reversed | Two layers: the app's *Natural scrolling* switch **and** GNOME's own setting. Flip one. |
@@ -125,5 +143,5 @@ cross-language test makes sure every key the phone UI can send is accepted by th
 
 ## Roadmap
 
-HTTPS (local certificate) -> media/volume/lock via D-Bus -> macro deck -> live system monitor
+media/volume/lock via D-Bus -> macro deck -> live system monitor
 -> local voice commands. See the protocol doc for how new message types slot in.

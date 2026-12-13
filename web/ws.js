@@ -42,7 +42,7 @@ export class Link {
     clearTimeout(this.timer);
     if (this.ws && this.ws.readyState <= WebSocket.OPEN) return;
     this.ev.state(this.retry > 0.5 ? 'reconnecting' : 'connecting');
-    const ws = new WebSocket(`ws://${location.host}`);
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     ws.onopen = () => {

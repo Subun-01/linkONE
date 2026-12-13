@@ -25,7 +25,9 @@ key when a client disconnects.
 
 ## A. Phone to server (WebSocket, port 8765)
 
-Plain `ws://` on the LAN in v1 (HTTPS is a later upgrade). Compression is disabled to
+The page is served over HTTPS and the socket is `wss://` on the same port (TLS 1.2+, server
+certificate signed by the local CA, see `linkone cert`). Frames and messages are unchanged by TLS;
+`--insecure-http` exists for development only. Compression is disabled to
 avoid latency. Two frame kinds share one connection.
 
 ### Authentication (first message, within 5 seconds)

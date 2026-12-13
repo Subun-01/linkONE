@@ -15,7 +15,7 @@ from pathlib import Path
 
 from websockets.asyncio.server import serve
 
-from . import cli, net, paths
+from . import cli, net, paths, tls
 from .auth import PIN_TTL, AuthManager
 from .control import ControlServer, Controller
 from .engine_client import EngineClient
@@ -35,6 +35,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--state-dir", type=Path, default=None)
     p.add_argument("--web-root", type=Path, default=paths.web_root(), help="directory with the phone UI")
     p.add_argument("--pair", action="store_true", help="open a pairing window at startup")
+    p.add_argument("--insecure-http", action="store_true",
+                   help="DEV ONLY: serve plain http/ws (tokens are readable on the network)")
+    p.add_argument("--tls-dir", type=Path, default=None, help="where the CA and server certificate live")
     p.add_argument("--no-mdns", action="store_true", help="do not advertise linkone.local")
     return p.parse_args(argv)
 
@@ -43,7 +46,19 @@ async def amain(args: argparse.Namespace) -> None:
     auth = AuthManager(args.state_dir or paths.state_dir())
     engine = EngineClient(args.engine_socket)
     server = Server(auth, engine)
-    control = ControlServer(args.control_socket, Controller(auth, server, engine, args.port))
+    ips = net.lan_ips()
+    ssl_ctx = None
+    if args.insecure_http:
+        log.warning("INSECURE: serving plain HTTP/WS. Tokens are readable by anyone on the network.")
+    else:
+        pki = tls.Pki(args.tls_dir or paths.state_dir() / "tls")
+        if pki.ensure_ca():
+            log.info("created a local CA; install %s on your phone (see: linkone cert)", pki.ca_crt)
+        if pki.ensure_leaf(ips):
+            log.info("issued a server certificate for %s", ", ".join(sorted(tls.wanted_names(ips))))
+        ssl_ctx = pki.server_context()
+    scheme = "http" if args.insecure_http else "https"
+    control = ControlServer(args.control_socket, Controller(auth, server, engine, args.port, scheme))
     await control.start()  # fails fast if another server is already running
     mdns = Advertiser()
 
@@ -70,9 +85,9 @@ async def amain(args: argparse.Namespace) -> None:
             process_request=make_process_request(args.web_root),
             compression=None,            # per-message deflate only adds latency for 5-byte frames
             max_size=MAX_MESSAGE_BYTES,  # reject oversized frames before they are buffered
+            ssl=ssl_ctx,                 # None only with --insecure-http
         ):
-            ips = net.lan_ips()
-            for u in net.urls(args.port, ips):
+            for u in net.urls(args.port, ips, scheme):
                 log.info("phone URL: %s", u)
             if not args.no_mdns:
                 await mdns.start(args.port, ips)
@@ -93,7 +108,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
         asyncio.run(amain(parse_args(argv)))
-    except RuntimeError as exc:
+    except (RuntimeError, tls.TlsError) as exc:
         print(f"linkone: {exc}", file=sys.stderr)
         sys.exit(1)
 

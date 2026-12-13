@@ -24,7 +24,7 @@ TYPES = {
 # The page needs no external resources, so forbid them: a compromised CDN or an injected
 # script tag cannot load code, and the page cannot talk to anything but this server.
 CSP = (
-    "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; "
+    "default-src 'self'; connect-src 'self' wss:; img-src 'self' data:; "
     "style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 

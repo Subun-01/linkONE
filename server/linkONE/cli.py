@@ -6,11 +6,12 @@ import io
 import os
 import sys
 import time
+from pathlib import Path
 from typing import Callable
 
-from . import control, net, paths
+from . import control, net, paths, tls
 
-SUBCOMMANDS = {"pair", "devices", "revoke", "status", "qr", "doctor"}
+SUBCOMMANDS = {"pair", "devices", "revoke", "status", "qr", "doctor", "cert"}
 NOT_RUNNING = "linkONE server is not running.  Start it with:  systemctl --user start linkone-server"
 
 
@@ -52,7 +53,7 @@ def cmd_pair(args, out=print) -> int:
     r = _call({"cmd": "pair"}, args.sock)
     if r is None:
         return 1
-    url = r["urls"][0] if r["urls"] else f"http://<this-pc-ip>:{r['port']}/"
+    url = r["urls"][0] if r["urls"] else f"https://<this-pc-ip>:{r['port']}/"
     out("")
     out(f"  Scan with your phone camera (same Wi-Fi), or open:  {url}")
     if r["urls"]:
@@ -101,6 +102,30 @@ def cmd_status(args, out=print) -> int:
     return 0 if r["engine"] else 2
 
 
+def cmd_cert(args, out=print) -> int:
+    """Create/refresh the CA and server certificate, and say how to trust the CA on the phone."""
+    pki = tls.Pki(args.tls_dir or paths.state_dir() / "tls")
+    try:
+        created = pki.ensure_ca()
+        reissued = pki.ensure_leaf(net.lan_ips())
+        fp = pki.fingerprint()
+    except tls.TlsError as exc:
+        out(f"linkone: {exc}")
+        return 1
+    out(("Created a new local CA." if created else "Local CA already exists.")
+        + (" Issued a fresh server certificate." if reissued else " Server certificate is up to date."))
+    out("")
+    out(f"  CA certificate (copy THIS to the phone):  {pki.ca_crt}")
+    out(f"  SHA-256 fingerprint:                      {fp}")
+    out("")
+    out("  On the phone: copy ca.crt over (USB, adb push, or a cloud drive), then")
+    out("  Settings > Security > Encryption & credentials > Install a certificate > CA certificate.")
+    out("  Open the file, then check that the fingerprint shown by Android matches the one above.")
+    out("  Never install it from a link on the network: anyone there could swap the file.")
+    out("  Then restart the server if it is running:  systemctl --user restart linkone-server")
+    return 0
+
+
 def cmd_qr(args, out=print) -> int:
     r = None if args.port else _try_status(args.sock)
     port = args.port or (r["port"] if r else paths.DEFAULT_PORT)
@@ -120,7 +145,21 @@ def _try_status(sock: str | None) -> dict | None:
         return None
 
 
-def run_doctor(sock: str | None, engine_sock: str | None, uinput: str = "/dev/uinput") -> list[tuple[str, str, str]]:
+def tls_checks(ips: list[str], tls_dir: Path | None = None) -> list[tuple[str, str, str]]:
+    pki = tls.Pki(tls_dir or paths.state_dir() / "tls")
+    if not (pki.ca_crt.is_file() and pki.crt.is_file()):
+        return [("fail", "no TLS certificate yet (the phone page needs HTTPS)", "linkone cert")]
+    try:
+        if not pki.leaf_ok(ips):
+            return [("warn", "server certificate is expiring, foreign, or does not match this PC's addresses",
+                     "restart linkone-server (it re-issues automatically) or run: linkone cert")]
+        return [("ok", f"TLS certificate valid for this PC; CA fingerprint {pki.fingerprint()[:23]}...", "")]
+    except tls.TlsError as exc:
+        return [("fail", f"TLS check failed: {exc}", "linkone cert")]
+
+
+def run_doctor(sock: str | None, engine_sock: str | None, uinput: str = "/dev/uinput",
+               tls_dir: Path | None = None) -> list[tuple[str, str, str]]:
     """Each check is (level, what, fix). level is ok / warn / fail."""
     checks: list[tuple[str, str, str]] = []
 
@@ -151,6 +190,7 @@ def run_doctor(sock: str | None, engine_sock: str | None, uinput: str = "/dev/ui
     ips = net.lan_ips()
     checks.append(("ok", f"LAN address: {', '.join(ips)}", "") if ips
                   else ("warn", "no LAN address found", "connect this PC to Wi-Fi"))
+    checks.extend(tls_checks(ips, tls_dir))
     port = st["port"] if st else paths.DEFAULT_PORT
     checks.append(("warn", "firewall: if the phone cannot load the page, allow the port",
                    f"sudo ufw allow from <your-subnet>/24 to any port {port} proto tcp"))
@@ -181,13 +221,15 @@ def build_parser() -> argparse.ArgumentParser:
     q = sub.add_parser("qr", help="QR code of the phone URL (no PIN)")
     q.add_argument("--port", type=int)
     q.add_argument("--light", action="store_true", help="invert the QR code for light-background terminals")
+    ce = sub.add_parser("cert", help="create the local CA / server certificate; shows how to trust it on the phone")
+    ce.add_argument("--tls-dir", type=Path, default=None, help=argparse.SUPPRESS)
     sub.add_parser("doctor", help="check the setup and say how to fix what is wrong")
     return p
 
 
 COMMANDS: dict[str, Callable] = {
     "pair": cmd_pair, "devices": cmd_devices, "revoke": cmd_revoke,
-    "status": cmd_status, "qr": cmd_qr, "doctor": cmd_doctor,
+    "status": cmd_status, "qr": cmd_qr, "doctor": cmd_doctor, "cert": cmd_cert,
 }
 
 

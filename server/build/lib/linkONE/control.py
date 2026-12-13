@@ -29,11 +29,12 @@ Handler = Callable[[dict], Awaitable[dict]]
 class Controller:
     """The commands. Kept separate from the socket plumbing so tests can call it directly."""
 
-    def __init__(self, auth: AuthManager, server, engine, port: int) -> None:
+    def __init__(self, auth: AuthManager, server, engine, port: int, scheme: str = "https") -> None:
         self._auth = auth
         self._server = server
         self._engine = engine
         self._port = port
+        self._scheme = scheme
 
     async def __call__(self, req: dict) -> dict:
         cmd = req.get("cmd")
@@ -48,7 +49,7 @@ class Controller:
         return await fn(req)
 
     def _urls(self) -> list[str]:
-        return net.urls(self._port)
+        return net.urls(self._port, scheme=self._scheme)
 
     async def _status(self, _req: dict) -> dict:
         return {
