@@ -28,7 +28,9 @@ key when a client disconnects.
 The page is served over HTTPS and the socket is `wss://` on the same port (TLS 1.2+, server
 certificate signed by the local CA, see `linkone cert`). Frames and messages are unchanged by TLS;
 `--insecure-http` exists for development only. Compression is disabled to
-avoid latency. Two frame kinds share one connection.
+avoid latency. Two frame kinds share one connection. A browser handshake must carry an `Origin`
+that is one of the server's own addresses, otherwise it gets HTTP 403 (clients without an `Origin`
+header are allowed and must still authenticate).
 
 ### Authentication (first message, within 5 seconds)
 

@@ -8,6 +8,10 @@ Two classes of message:
   * non-droppable (key and button presses/releases): never dropped. If the socket is full
     they wait in a small backlog and go out, in order, as soon as it drains. Dropping a
     key-up would leave a key stuck on the PC.
+  * if even the backlog overflows (the engine has stopped reading), dropping is NOT an
+    option either. Instead the connection is reset on purpose: the engine releases every
+    held key and button when a client disconnects, so the PC ends in a safe state, and the
+    client reconnects by itself.
 """
 from __future__ import annotations
 
@@ -67,7 +71,7 @@ class EngineClient:
     def send(self, message: bytes, droppable: bool = False) -> bool:
         """Send one message. Returns False if it was dropped or could not be queued."""
         sock = self._sock
-        if sock is None:
+        if sock is None or self._lost.is_set():   # no engine, or a reset is already under way
             return False
 
         if self._backlog:
@@ -93,7 +97,10 @@ class EngineClient:
 
     def _enqueue(self, message: bytes) -> bool:
         if len(self._backlog) >= MAX_BACKLOG:
-            log.warning("engine backlog full (%d); dropped a message", MAX_BACKLOG)
+            # Never drop a key-up silently (the key would stay down). Reset instead: the engine
+            # releases everything on disconnect, the stale backlog is discarded, we reconnect.
+            log.warning("engine backlog full (%d); resetting the engine connection", MAX_BACKLOG)
+            self._lost.set()
             return False
         self._backlog.append(message)
         self._start_writer()

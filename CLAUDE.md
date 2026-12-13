@@ -1,6 +1,6 @@
 # linkONE: project context for Claude Code
 
-linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.8.0. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
+linkONE is an offline-first remote control for my Ubuntu 26 PC (GNOME, Wayland) from my Android phone over home Wi-Fi: trackpad, keyboard, and later more. Version 0.9.0. Owner: Soumitra (fresher CS engineer, targeting embedded / edge AI / ML-systems roles; this repo is also a portfolio project).
 
 ## Architecture (read this before changing anything)
 
@@ -43,13 +43,13 @@ Gotchas: delete `__pycache__` after mutation tests (same-size edits in the same 
 
 ## Testing standard
 
-Unit tests, contract tests (the web key names are checked against the server; the keymap against `/usr/include/linux/input-event-codes.h`), mutation checks for security-relevant code (prove the test fails when the check is removed), and headless-Chrome end-to-end with real touch events against a real server plus the engine in `--dry-run`. The browser e2e scripts were written as scratch files and are not yet in the repo: moving them to `tools/e2e/` is a good next cleanup.
+Unit tests, contract tests (the web key names are checked against the server; the keymap against `/usr/include/linux/input-event-codes.h`), mutation checks for security-relevant code (prove the test fails when the check is removed), and headless-Chrome end-to-end with real touch events against a real server plus the engine in `--dry-run`. `python tools/e2e/e2e.py` runs the real server (TLS) + engine in `--dry-run` through a protocol client and headless Chrome with real touch events (16 checks, uses a temp dir, touches nothing real); `tools/e2e/latency.py` prints the loopback latency floor. Run both before a release.
 
 ## State of the project
 
 Done and confirmed on my phone/PC: Units 1 to 8 (engine, server + pairing, trackpad, keyboard, CLI/packaging, HTTPS with local CA, media keys, lock/suspend/poweroff with hold). Still worth recording: latency numbers in `LATENCY.md` over HTTPS.
 
-Known limits: HTTPS uses a user-installed local CA (Unit 7); Unicode typing uses the GTK/IBus Ctrl+Shift+U trick (best effort); a dropped key-up after an engine-backlog overflow can stay down until `linkone-engine` restarts; no Origin check on the WebSocket (token auth makes cross-site use fail, but an allowlist is a cheap extra layer).
+Known limits: HTTPS uses a user-installed local CA (Unit 7); Unicode typing uses the GTK/IBus Ctrl+Shift+U trick (best effort); engine-backlog overflow now resets the engine connection (the engine releases all keys) instead of dropping a key-up; the WebSocket Origin allowlist is computed at start-up, so restart the server after an IP change.
 
 ## Roadmap (suggested order)
 
@@ -61,7 +61,7 @@ Known limits: HTTPS uses a user-installed local CA (Unit 7); Unicode typing uses
 
 - I am learning: explain the mechanism behind each decision. Work unit by unit: discuss design first, wait for my go-ahead, build in small tested steps, end with experiments I can run myself.
 - Ask only when the decision is mine; otherwise decide and say so. Never claim it works unless you ran it; list what is unverified.
-- Remind me when to commit, push and tag (v0.8.0 is the latest tag).
+- Remind me when to commit, push and tag (tag v0.9.0 after Unit 9 checks; nothing pushed to origin yet, no git credentials in the sandbox).
 - Keep dependencies few and licences clean; I may publish this as open source (licence not chosen yet; check my internship IP terms first).
 
 ## Related work in other places (context only)

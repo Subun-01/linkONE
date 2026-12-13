@@ -36,5 +36,19 @@ def lan_ips() -> list[str]:
     return out
 
 
+def allowed_origins(port: int, ips: list[str], scheme: str = "https") -> list[str | None]:
+    """Origins a browser may present when opening the WebSocket: this server's own addresses.
+
+    A page from any other site (a malicious tab, or a DNS-rebinding page) carries its own
+    origin, so it is refused before authentication is even attempted. `None` admits clients
+    that send no Origin header at all (CLI tools, test clients, native apps): they are not
+    browsers, so there is no cross-site attack to stop, and they still need a valid token.
+    """
+    hosts = ["linkone.local", "localhost", "127.0.0.1", *ips]
+    out: list[str | None] = [f"{scheme}://{h}:{port}" for h in dict.fromkeys(hosts)]
+    out.append(None)
+    return out
+
+
 def urls(port: int, ips: list[str] | None = None, scheme: str = "https") -> list[str]:
     return [f"{scheme}://{ip}:{port}/" for ip in (lan_ips() if ips is None else ips)]

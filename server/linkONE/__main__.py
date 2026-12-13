@@ -86,6 +86,7 @@ async def amain(args: argparse.Namespace) -> None:
             compression=None,            # per-message deflate only adds latency for 5-byte frames
             max_size=MAX_MESSAGE_BYTES,  # reject oversized frames before they are buffered
             ssl=ssl_ctx,                 # None only with --insecure-http
+            origins=net.allowed_origins(args.port, ips, scheme),  # stop cross-site WebSocket hijacking
         ):
             for u in net.urls(args.port, ips, scheme):
                 log.info("phone URL: %s", u)

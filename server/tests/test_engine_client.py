@@ -56,17 +56,58 @@ def test_key_messages_are_queued_not_dropped_and_keep_their_order():
     asyncio.run(scenario())
 
 
-def test_backlog_is_bounded():
+def test_backlog_overflow_resets_the_connection_instead_of_dropping_silently():
     async def scenario():
         a, b = pair()
         client = EngineClient("unused")
         client._sock = a
         fill_until_full(client)
         results = [client.send(b"K") for _ in range(MAX_BACKLOG + 10)]
-        assert results.count(True) == MAX_BACKLOG
-        assert results.count(False) == 10
+        assert results.count(True) == MAX_BACKLOG      # the backlog is still bounded
+        assert client._lost.is_set()                    # ...and overflow demands a reset
+        assert client.send(b"K") is False               # nothing is queued behind a pending reset
         client._teardown()
         b.close()
+
+    asyncio.run(scenario())
+
+
+def test_overflow_closes_the_engine_connection_so_the_engine_releases_all_keys(tmp_path):
+    """End to end with a real listening socket that never reads (a stalled engine)."""
+    async def scenario():
+        path = str(tmp_path / "e.sock")
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        srv.bind(path)
+        srv.listen(2)
+        srv.setblocking(False)
+        loop = asyncio.get_running_loop()
+        client = EngineClient(path)
+        task = asyncio.create_task(client.run())
+        first, _ = await asyncio.wait_for(loop.sock_accept(srv), 3)
+        first.setblocking(False)
+        while not client.connected:
+            await asyncio.sleep(0.01)
+        client._sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        fill_until_full(client)
+        for _ in range(MAX_BACKLOG + 5):
+            client.send(b"KEY-UP")                      # overflows -> reset
+        # the engine side sees the buffered data and then EOF: that EOF is what triggers release_all()
+        saw_eof = False
+        end = loop.time() + 3
+        while loop.time() < end:
+            try:
+                if first.recv(64) == b"":
+                    saw_eof = True
+                    break
+            except BlockingIOError:
+                await asyncio.sleep(0.01)
+        assert saw_eof
+        second, _ = await asyncio.wait_for(loop.sock_accept(srv), 5)   # and it reconnects by itself
+        assert not client._backlog
+        client.stop()
+        task.cancel()
+        for s in (first, second, srv):
+            s.close()
 
     asyncio.run(scenario())
 

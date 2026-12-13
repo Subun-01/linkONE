@@ -1,0 +1,28 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build the engine
+        run: make -C engine
+      - name: Install the server
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -e 'server[dev]'
+      - name: Server tests
+        run: .venv/bin/python -m pytest server -q
+      - name: Web tests
+        run: cd web && node --test tests/*.test.mjs
+      - name: End to end (real server + engine --dry-run + headless Chrome)
+        run: PYTHON=$PWD/.venv/bin/python .venv/bin/python tools/e2e/e2e.py

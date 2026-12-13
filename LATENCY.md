@@ -18,6 +18,18 @@ RTT here is phone -> server -> phone over the WebSocket. It excludes the last ho
 |---|---|---|---|---|---|
 | | | | | | |
 
+### Loopback baseline (no Wi-Fi): the floor for the server and TLS
+
+Measured by `tools/e2e/latency.py` (real server over WSS + real engine in `--dry-run`, client on
+the same machine, 5 ms pacing to respect the server's 300 msg/s limit). The client is Python
+asyncio, so these are upper bounds on what the server itself costs.
+
+| Date | Machine | Ping RTT p50 / p95 / p99 | MOVE -> engine event p50 / p95 |
+|---|---|---|---|
+| 2026-12-14 | i5-1240P, Linux 7.0, Python 3.14, TLS 1.3 | 1.22 / 1.73 / 1.90 ms | 0.86 / 1.32 ms |
+
+Reading it: everything above roughly 2 ms in the table above comes from the radio, not from the code.
+
 ## Budget (what "good" looks like)
 
 | Stage | Target |

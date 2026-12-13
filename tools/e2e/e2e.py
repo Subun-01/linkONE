@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""End-to-end test: the REAL server (TLS) + the REAL engine in --dry-run, driven two ways.
+
+  1. protocol level: a Python WSS client (pairing, keys, media, hold-to-confirm system actions
+     with FAKE loginctl/systemctl, Origin refusal, held input released on disconnect)
+  2. browser level: headless Chrome with REAL touch events through the DevTools protocol:
+     pair with the PIN form, drag the trackpad, tap Media > play/pause.
+
+Nothing here touches the real /dev/uinput or your real config: everything lives in a temp dir.
+
+    python tools/e2e/e2e.py            # needs: built engine/engined, server venv, openssl
+    python tools/e2e/e2e.py --no-browser
+
+Environment: CHROME (path to chrome; default: google-chrome), PYTHON (default: this interpreter).
+Exit code 0 only if every check passed.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RESULTS: list[tuple[bool, str]] = []
+
+
+def check(ok: bool, what: str) -> None:
+    RESULTS.append((bool(ok), what))
+    print(f"  [{'PASS' if ok else 'FAIL'}] {what}", flush=True)
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def read(path: Path) -> str:
+    return path.read_text() if path.exists() else ""
+
+
+async def wait_for(cond, timeout=5.0, step=0.05):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        await asyncio.sleep(step)
+    return cond()
+
+
+class Stack:
+    """Engine (dry-run) + server in a temp dir, with fake lock/suspend commands first on PATH."""
+
+    def __init__(self, tmp: Path):
+        self.tmp = tmp
+        self.port = free_port()
+        self.procs: list[subprocess.Popen] = []
+        (tmp / "cfg").mkdir()
+        (tmp / "run").mkdir()
+        (tmp / "bin").mkdir()
+        for cmd in ("loginctl", "systemctl"):
+            f = tmp / "bin" / cmd
+            f.write_text(f'#!/bin/sh\necho "{cmd} $@" >> "{tmp}/fake_cmds.log"\n')
+            f.chmod(0o755)
+        self.env = {**os.environ, "XDG_CONFIG_HOME": str(tmp / "cfg"), "XDG_RUNTIME_DIR": str(tmp / "run"),
+                    "PATH": f"{tmp / 'bin'}:{os.environ['PATH']}"}
+        self.engine_log, self.server_log = tmp / "engine.log", tmp / "server.log"
+        self.ca = tmp / "cfg" / "linkone" / "tls" / "ca.crt"
+
+    def start(self) -> None:
+        eng = ROOT / "engine" / "engined"
+        if not eng.exists():
+            sys.exit("engine/engined is not built: run  make -C engine")
+        sock = self.tmp / "run" / "e.sock"
+        self.procs.append(subprocess.Popen([str(eng), "--dry-run", "--socket", str(sock)],
+                                           stdout=open(self.engine_log, "w"), stderr=subprocess.STDOUT))
+        time.sleep(0.4)
+        py = os.environ.get("PYTHON", sys.executable)
+        self.procs.append(subprocess.Popen(
+            [py, "-m", "linkONE", "--port", str(self.port), "--no-mdns", "--engine-socket", str(sock),
+             "--control-socket", str(self.tmp / "run" / "c.sock"), "--web-root", str(ROOT / "web")],
+            env=self.env, cwd=ROOT / "server", stdout=open(self.server_log, "w"), stderr=subprocess.STDOUT))
+
+    async def ready(self) -> str:
+        ok = await wait_for(lambda: "server listening" in read(self.server_log) and "PAIRING PIN" in read(self.server_log), 10)
+        assert ok, "server did not start:\n" + read(self.server_log)
+        return re.search(r"PIN: (\d{6})", read(self.server_log)).group(1)
+
+    def new_pin(self) -> str:
+        """The server prints a fresh PIN on SIGUSR1 (documented in __main__.py)."""
+        before = len(re.findall(r"PIN: \d{6}", read(self.server_log)))
+        self.procs[-1].send_signal(signal.SIGUSR1)
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            pins = re.findall(r"PIN: (\d{6})", read(self.server_log))
+            if len(pins) > before:
+                return pins[-1]
+            time.sleep(0.05)
+        raise RuntimeError("no new PIN appeared")
+
+    def ev_lines(self) -> list[str]:
+        return [ln for ln in read(self.engine_log).splitlines() if ln.startswith("EV ")]
+
+    def stop(self) -> None:
+        for p in reversed(self.procs):
+            p.terminate()
+        for p in self.procs:
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+
+
+# --------------------------------------------------------------------------- protocol level
+async def protocol_checks(st: Stack, pin: str) -> None:
+    from websockets.asyncio.client import connect
+    from websockets.exceptions import InvalidStatus
+
+    print("protocol level", flush=True)
+    ctx = ssl.create_default_context(cafile=str(st.ca))
+    url = f"wss://127.0.0.1:{st.port}"
+
+    async with connect(url, ssl=ctx) as ws:
+        await ws.send(json.dumps({"t": "pair", "pin": pin, "name": "e2e"}))
+        check(json.loads(await ws.recv())["t"] == "paired", "pairing with the PIN over WSS")
+        check(json.loads(await ws.recv())["t"] == "ready", "server says ready")
+
+        before = len(st.ev_lines())
+        await ws.send(json.dumps({"t": "key", "name": "playpause", "mods": []}))
+        check(await wait_for(lambda: any("code=164 value=1" in x for x in st.ev_lines()[before:])),
+              "media key play/pause reaches the engine as keycode 164")
+
+        await ws.send(json.dumps({"t": "system", "action": "suspend"}))
+        r = json.loads(await ws.recv())
+        check(r.get("error") == "not_armed", "suspend without a hold is refused")
+        await ws.send(json.dumps({"t": "system_arm", "action": "suspend"}))
+        await asyncio.sleep(1.0)
+        await ws.send(json.dumps({"t": "system", "action": "suspend"}))
+        check(json.loads(await ws.recv()).get("error") == "too_soon", "a 1 s hold is refused")
+        await ws.send(json.dumps({"t": "system_arm", "action": "suspend"}))
+        await asyncio.sleep(3.05)
+        await ws.send(json.dumps({"t": "system", "action": "suspend"}))
+        check(json.loads(await ws.recv()).get("ok") is True, "a 3 s hold is accepted")
+        await ws.send(json.dumps({"t": "system", "action": "lock"}))
+        json.loads(await ws.recv())
+        cmds = read(st.tmp / "fake_cmds.log").split("\n")
+        check("systemctl suspend" in cmds and "loginctl lock-session" in cmds
+              and not any("poweroff" in c for c in cmds), "the fixed commands ran (fake binaries), nothing else")
+
+        # hold a mouse button, then vanish: the engine must release it (principle 4)
+        mark = len(st.ev_lines())
+        await ws.send(bytes([2, 0, 1]))   # MSG_BUTTON, left, down
+        await wait_for(lambda: any("code=272 value=1" in x for x in st.ev_lines()[mark:]))
+        down = any("code=272 value=1" in x for x in st.ev_lines()[mark:])
+    check(down and await wait_for(lambda: any("code=272 value=0" in x for x in st.ev_lines()[mark:])),
+          "a held mouse button is released when the phone disconnects")
+
+    try:
+        async with connect(url, ssl=ctx, origin="https://evil.example"):
+            check(False, "a foreign Origin is refused")
+    except InvalidStatus as exc:
+        check(exc.response.status_code == 403, "a foreign Origin is refused with 403 (Origin allowlist is wired in)")
+
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{st.port}/", timeout=3)
+        check(False, "plain HTTP is not served")
+    except Exception:
+        check(True, "plain HTTP is not served")
+    try:
+        urllib.request.urlopen(f"https://127.0.0.1:{st.port}/", context=ssl.create_default_context(), timeout=3)
+        check(False, "a client that does not trust the CA is refused")
+    except Exception:
+        check(True, "a client that does not trust the CA is refused")
+
+
+# --------------------------------------------------------------------------- browser level
+class Cdp:
+    def __init__(self, ws):
+        self.ws, self.n, self.pending = ws, 0, {}
+        self.reader = asyncio.create_task(self._read())
+
+    async def _read(self):
+        async for raw in self.ws:
+            msg = json.loads(raw)
+            if "id" in msg and msg["id"] in self.pending:
+                self.pending.pop(msg["id"]).set_result(msg)
+
+    async def call(self, method, **params):
+        self.n += 1
+        fut = asyncio.get_running_loop().create_future()
+        self.pending[self.n] = fut
+        await self.ws.send(json.dumps({"id": self.n, "method": method, "params": params}))
+        msg = await asyncio.wait_for(fut, 15)
+        if "error" in msg:
+            raise RuntimeError(f"{method}: {msg['error']}")
+        return msg["result"]
+
+    async def js(self, expr):
+        r = await self.call("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)
+        return r["result"].get("value")
+
+    async def touch(self, kind, points):
+        await self.call("Input.dispatchTouchEvent", type=kind,
+                        touchPoints=[{"x": x, "y": y, "id": 1} for x, y in points])
+
+    async def center(self, selector):
+        r = await self.js(f"(()=>{{const r=document.querySelector('{selector}').getBoundingClientRect();"
+                          f"return [r.x+r.width/2, r.y+r.height/2, r.width, r.height]}})()")
+        return r
+
+
+def spki_hash(cert: Path) -> str:
+    pub = subprocess.run(["openssl", "x509", "-in", str(cert), "-pubkey", "-noout"], capture_output=True, check=True).stdout
+    der = subprocess.run(["openssl", "pkey", "-pubin", "-outform", "der"], input=pub, capture_output=True, check=True).stdout
+    return base64.b64encode(hashlib.sha256(der).digest()).decode()
+
+
+async def browser_checks(st: Stack, pin: str) -> None:
+    from websockets.asyncio.client import connect
+
+    chrome = os.environ.get("CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome:
+        print("browser level: SKIPPED (no chrome found; set CHROME=...)")
+        return
+    print("browser level (headless Chrome, real touch events)", flush=True)
+    dbg = free_port()
+    prof = st.tmp / "chrome-profile"
+    proc = subprocess.Popen(
+        [chrome, "--headless=new", f"--remote-debugging-port={dbg}", f"--user-data-dir={prof}", "--no-sandbox",
+         "--disable-gpu", "--no-first-run", "--window-size=412,860",
+         f"--ignore-certificate-errors-spki-list={spki_hash(st.tmp / 'cfg' / 'linkone' / 'tls' / 'server.crt')}",
+         "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        info = None
+        for _ in range(100):
+            try:
+                req = urllib.request.Request(f"http://127.0.0.1:{dbg}/json/new?about:blank", method="PUT")
+                info = json.load(urllib.request.urlopen(req, timeout=2))
+                break
+            except Exception:
+                await asyncio.sleep(0.1)
+        assert info, "chrome DevTools did not come up"
+        async with connect(info["webSocketDebuggerUrl"], max_size=None) as raw:
+            c = Cdp(raw)
+            await c.call("Page.enable")
+            await c.call("Emulation.setDeviceMetricsOverride", width=412, height=860, deviceScaleFactor=2, mobile=True)
+            await c.call("Emulation.setTouchEmulationEnabled", enabled=True)
+            await c.call("Page.navigate", url=f"https://127.0.0.1:{st.port}/")
+            check(await wait_for_js(c, "!!document.getElementById('pair-form') && !document.getElementById('pair-screen').hidden", 10),
+                  "the page loads over HTTPS and shows the pairing form")
+            await c.js(f"document.getElementById('pin').value='{pin}';"
+                       "document.getElementById('pair-form').requestSubmit();true")
+            check(await wait_for_js(c, "document.getElementById('status').dataset.state==='ready' && !document.getElementById('pad-screen').hidden", 10),
+                  "pairing from the page works and the status turns ready (wss through Chrome)")
+
+            x, y, w, h = await c.center("#pad")
+            mark = len(st.ev_lines())
+            await c.touch("touchStart", [(x, y)])
+            for i in range(1, 16):
+                await c.touch("touchMove", [(x + i * 6, y + i * 3)])
+                await asyncio.sleep(0.016)
+            await c.touch("touchEnd", [])
+            check(await wait_for(lambda: any("type=2" in e for e in st.ev_lines()[mark:])),
+                  "a real touch drag on the trackpad becomes REL_X/REL_Y at the engine")
+
+            await c.touch("touchStart", [(x, y)]); await c.touch("touchEnd", [])
+            await asyncio.sleep(0.5)
+
+            tx, ty, *_ = await c.center("#media-toggle")
+            await c.touch("touchStart", [(tx, ty)]); await c.touch("touchEnd", [])
+            check(await wait_for_js(c, "!document.getElementById('media').hidden", 3), "tapping Media opens the media row")
+            px, py, *_ = await c.center("#media button[data-name=playpause]")
+            mark = len(st.ev_lines())
+            await c.touch("touchStart", [(px, py)]); await asyncio.sleep(0.05); await c.touch("touchEnd", [])
+            check(await wait_for(lambda: any("code=164 value=1" in e for e in st.ev_lines()[mark:])),
+                  "tapping play/pause in the page sends keycode 164 to the engine")
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+async def wait_for_js(c: Cdp, expr: str, timeout: float) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            if await c.js(expr):
+                return True
+        except RuntimeError:
+            pass
+        await asyncio.sleep(0.1)
+    return False
+
+
+async def main(no_browser: bool) -> int:
+    tmp = Path(tempfile.mkdtemp(prefix="linkone-e2e-"))
+    st = Stack(tmp)
+    try:
+        subprocess.run([os.environ.get("PYTHON", sys.executable), "-m", "linkONE", "cert"], env=st.env,
+                       cwd=ROOT / "server", capture_output=True, check=True)
+        st.start()
+        pin = await st.ready()
+        await protocol_checks(st, pin)
+        if not no_browser:
+            await browser_checks(st, st.new_pin())
+    finally:
+        st.stop()
+        shutil.rmtree(tmp, ignore_errors=True)
+    failed = [w for ok, w in RESULTS if not ok]
+    print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--no-browser", action="store_true")
+    sys.exit(asyncio.run(main(ap.parse_args().no_browser)))

@@ -52,6 +52,12 @@ creates a local CA and a server certificate with the `openssl` CLI.
 - Only `ca.crt` goes to the phone. Verify its fingerprint on the phone; do not fetch it over the network.
 - Installing a CA on Android lets that CA vouch for the names it is constrained to. Remove it
   (Settings -> Security -> Credentials -> User) if you stop using linkONE.
+- **Origin allowlist.** Browsers attach the page's origin to every WebSocket handshake and
+  a malicious web page cannot forge it. The server accepts only its own addresses
+  (`https://<LAN IP | linkone.local | localhost>:<port>`) and refuses all others with 403 before
+  authentication. Clients that send no Origin (CLI tools) are not browsers, so cross-site
+  attacks do not apply and they still need a token. The list is computed at start-up; if the PC
+  gets a new IP, restart the server (the certificate needs re-issuing anyway).
 - The CSP only allows `wss:`, and there is no HTTP listener, so there is no downgrade path.
   `--insecure-http` is a dev flag that logs a warning; never use it on a shared network.
 - Not covered: a malicious process running as you (it can read the CA key), and an attacker who

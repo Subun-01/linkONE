@@ -298,3 +298,11 @@ def test_net_filters_unusable_addresses():
     assert net._usable("192.168.1.20")
     assert net.urls(8765, ["192.168.1.20"]) == ["https://192.168.1.20:8765/"]
     assert net.urls(8765, ["192.168.1.20"], "http") == ["http://192.168.1.20:8765/"]
+
+
+def test_allowed_origins_are_this_servers_own_addresses():
+    o = net.allowed_origins(8765, ["192.168.1.20"])
+    assert "https://192.168.1.20:8765" in o and "https://linkone.local:8765" in o
+    assert None in o and not any(x and x.startswith("http://") for x in o)
+    assert "https://evil.example:8765" not in o
+    assert all(x is None or x.startswith("http://") for x in net.allowed_origins(8765, ["10.0.0.5"], "http"))
