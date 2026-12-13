@@ -93,7 +93,7 @@ linkone mirror forget        # GNOME will ask again next time
 ```
 
 Needs `python3-gi` and GStreamer with the PipeWire plugin (default on Ubuntu desktop);
-`linkone doctor` checks it. Expect roughly 10 to 20 Mbit/s at 720p: use 5 GHz Wi-Fi.
+`linkone doctor` checks it. Expect up to about 13 Mbit/s on a busy, text-heavy screen (1024 px wide, 15 fps): use 5 GHz Wi-Fi.
 
 ## Monitor
 

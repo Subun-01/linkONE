@@ -378,8 +378,8 @@ async def mirror_checks(c, st, tap, hold) -> None:
     await tap("#mirror-toggle")
     check(await wait_for_js(c, "document.getElementById('pad').hidden && !document.getElementById('screenwrap').hidden", 3),
           "Mirror swaps the trackpad for the live screen")
-    check(await wait_for_js(c, "document.getElementById('screen').width === 1280 && /fps/.test(document.getElementById('mirror-note').textContent)", 10),
-          "JPEG frames arrive and are drawn (1280 wide, fps shown)")
+    check(await wait_for_js(c, "document.getElementById('screen').width === 1024 && /fps/.test(document.getElementById('mirror-note').textContent)", 10),
+          "JPEG frames arrive and are drawn (1024 wide, fps shown)")
     x, y, w, h = await c.center("#screen")
     tx, ty = x - w / 4, y + h / 4                               # 25 % across, 75 % down
 

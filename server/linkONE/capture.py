@@ -13,7 +13,8 @@ How the screen is obtained on GNOME Wayland (no screen-scraping is possible ther
   2. persist_mode=2 + restore_token: after you allow it once, GNOME remembers; the token is kept
      in a 0600 file. `linkone mirror forget` deletes it and the dialog comes back.
   3. OpenPipeWireRemote gives a file descriptor to a PipeWire stream with the screen.
-  4. GStreamer: pipewiresrc -> scale to WIDTH (aspect kept) -> at most FPS -> JPEG -> appsink.
+  4. GStreamer: pipewiresrc -> scale to WIDTH x matching height -> at most FPS -> JPEG -> appsink.
+     (Measured on a text-heavy desktop: 1280/q60/20fps ~ 24-55 Mbit/s, 1024/q45/15fps ~ 13 Mbit/s.)
      appsink keeps ONE buffer and drops older ones: if the consumer is slow, frames are skipped,
      latency never builds up.
 
@@ -122,8 +123,8 @@ class Portal:
             raise PortalError("portal_failed", f"{method} failed")
         return result["res"]
 
-    def start(self, token_file: str | None) -> tuple[int, int]:
-        """Returns (pipewire fd, node id)."""
+    def start(self, token_file: str | None) -> tuple[int, int, tuple[int, int] | None]:
+        """Returns (pipewire fd, node id, (width, height) of the shared screen if the portal says)."""
         version = self.prop("version")
         cursor_modes = self.prop("AvailableCursorModes")
         res = self.request("CreateSession", "(a{sv})", (),
@@ -148,11 +149,13 @@ class Portal:
         if not streams:
             raise PortalError("no_stream", "the portal returned no stream")
         node = streams[0][0]
+        size = streams[0][1].get("size") if isinstance(streams[0][1], dict) else None
+        size = (int(size[0]), int(size[1])) if size and size[0] > 0 and size[1] > 0 else None
         reply, fds = self.bus.call_with_unix_fd_list_sync(
             PORTAL, PORTAL_PATH, SCREENCAST, "OpenPipeWireRemote",
             GLib.Variant("(oa{sv})", (self.session, {})), GLib.VariantType("(h)"),
             Gio.DBusCallFlags.NONE, -1, None, None)
-        return fds.get(reply.unpack()[0]), node
+        return fds.get(reply.unpack()[0]), node, size
 
     def close(self) -> None:
         if self.session:
@@ -182,12 +185,25 @@ def _write_token(path: str | None, token: str) -> None:
     os.replace(tmp, path)
 
 
-def pipeline_description(source: str, width: int, fps: int, quality: int, fd: int = -1, node: int = 0) -> str:
+def scaled_height(width: int, src: tuple[int, int] | None) -> int | None:
+    """Height that keeps the screen's shape at the given width (even, as JPEG/YUV prefer)."""
+    if not src:
+        return None
+    return max(2, round(width * src[1] / src[0] / 2) * 2)
+
+
+def pipeline_description(source: str, width: int, fps: int, quality: int, fd: int = -1, node: int = 0,
+                         src_size: tuple[int, int] | None = None) -> str:
     if source == "test":
         head = "videotestsrc is-live=true pattern=ball ! video/x-raw,width=1920,height=1080,framerate=30/1"
     else:
         head = f"pipewiresrc fd={fd} path={node} do-timestamp=true keepalive-time=1000 always-copy=true"
-    return (f"{head} ! videoconvert ! videoscale ! video/x-raw,width={width},pixel-aspect-ratio=1/1 "
+    # Say BOTH sides: with only a width, videoscale keeps the source height and the picture is
+    # stretched. (Forcing pixel-aspect-ratio=1/1 instead made videoscale fail with an integer
+    # overflow on the screen stream: that was the first real-PC bug.)
+    height = scaled_height(width, (1920, 1080) if source == "test" else src_size)
+    size = f"width={width},height={height}" if height else f"width={width}"
+    return (f"{head} ! videoconvert ! videoscale ! video/x-raw,{size} "
             f"! videorate drop-only=true max-rate={fps} ! jpegenc quality={quality} "
             f"! appsink name=sink emit-signals=true sync=false max-buffers=1 drop=true")
 
@@ -195,9 +211,9 @@ def pipeline_description(source: str, width: int, fps: int, quality: int, fd: in
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", choices=["portal", "test"], default="portal")
-    ap.add_argument("--width", type=int, default=1280)
-    ap.add_argument("--fps", type=int, default=20)
-    ap.add_argument("--quality", type=int, default=60)
+    ap.add_argument("--width", type=int, default=1024)
+    ap.add_argument("--fps", type=int, default=15)
+    ap.add_argument("--quality", type=int, default=45)
     ap.add_argument("--token-file")
     a = ap.parse_args()
     if not (320 <= a.width <= 3840 and 1 <= a.fps <= 60 and 10 <= a.quality <= 95):
@@ -211,21 +227,21 @@ def main() -> int:
             return 1
 
     portal = None
-    fd, node = -1, 0
+    fd, node, src_size = -1, 0, None
     try:
         if a.source == "portal":
             if Gst.ElementFactory.find("pipewiresrc") is None:
                 status("error", error="missing_gstreamer", detail="pipewiresrc (gstreamer1.0-pipewire)")
                 return 1
             portal = Portal()
-            fd, node = portal.start(a.token_file)
+            fd, node, src_size = portal.start(a.token_file)
     except PortalError as exc:
         status("error", error=exc.code, detail=str(exc))
         if portal:
             portal.close()
         return 1
 
-    pipe = Gst.parse_launch(pipeline_description(a.source, a.width, a.fps, a.quality, fd, node))
+    pipe = Gst.parse_launch(pipeline_description(a.source, a.width, a.fps, a.quality, fd, node, src_size))
     sink = pipe.get_by_name("sink")
     loop = GLib.MainLoop()
     announced = []

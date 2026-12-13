@@ -36,9 +36,9 @@ class MirrorConfig:
     python: str = "/usr/bin/python3"             # must have python3-gi + GStreamer
     script: Path = CAPTURE_SCRIPT
     source: str = "portal"                       # "test" = moving test pattern (tests, demos)
-    width: int = 1280
-    fps: int = 20
-    quality: int = 60
+    width: int = 1024
+    fps: int = 15
+    quality: int = 45
     token_file: Path | None = None               # remembered portal permission (0600)
     extra_args: list[str] = field(default_factory=list)
 

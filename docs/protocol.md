@@ -79,7 +79,7 @@ Frames are the only binary messages the server sends to the phone:
 
 | Byte 0 | Rest | Meaning |
 |---|---|---|
-| `0x10` FRAME | a complete JPEG image (about 1280 px wide, quality 60, up to 20 per second) | the newest screen picture |
+| `0x10` FRAME | a complete JPEG image (about 1024 px wide, quality 45, up to 15 per second) | the newest screen picture |
 
 Frames are "latest wins" at both ends: if the phone or the network is slow, older frames are
 skipped, never queued, so the picture never lags behind by more than a frame or two.
